@@ -514,6 +514,11 @@ const P=[
   frase:{en:"The dove fixes everything just by being a dove.",es:"La paloma resuelve todo siendo paloma."},
   d:{en:"Two kids walk into a square in Mexico City full of pigeons. He scares them off, she gets angry, and they sit without talking. A white dove lands on one of them, the other can’t hold the laugh, and the ice breaks. It closes on one line: building peace begins in the family. Characters, location and every shot generated with AI, with film camera language and strict texture on skin and fabric.",es:"Dos niños entran a una plaza de la Ciudad de México llena de palomas. Él las espanta, ella se enoja y se sientan sin hablarse. Una paloma blanca se le para encima a uno, al otro le gana la risa y se rompe el hielo. Cierra con una frase: la construcción de la paz comienza en la familia. Personajes, locación y cada plano generados con IA, con lenguaje de cámara de cine y textura estricta en piel y tela."},
   im:[]},
+ {id:"nuncallego",t:"Nunca llegó",m:{en:"TV spot · AI generated",es:"Spot de TV · generado con IA"},y:"2026",cli:"México Exige Paz",rol:{en:"Direction, AI direction",es:"Dirección y dirección de IA"},
+  vimeo:"1251093407?h=af3863267c",ar:"16/9",thumb:"2231878299-a32292f50367f4c005f6ecc348c611aa2179f94e5109e0486bce00de4cea3f52",
+  frase:{en:"She left for a job interview.",es:"Salió a una entrevista de trabajo."},
+  d:{en:"Valeria gets ready with music on and pulls her mom into a dance before leaving for a job interview. She doesn’t come back. Her parents end up in front of an agent at the public prosecutor’s office who won’t look up. Thirty seconds, handheld and documentary, with the characters, the locations and every shot generated with AI.",es:"Valeria se arregla con música y saca a bailar a su mamá antes de salir a una entrevista de trabajo. No regresa. Sus papás terminan frente a un agente del Ministerio Público que no levanta la vista. Treinta segundos con cámara en mano y look documental, con los personajes, las locaciones y cada toma generados con IA."},
+  im:[]},
  {id:"todosantos",t:"Todosantos",m:{en:"Music video · AI plasticine",es:"Videoclip · plastilina con IA"},y:"2026",cli:"Pasatono Orquesta",rol:{en:"Direction",es:"Dirección"},
   vimeo:"1243025050?h=97a1d51fbc",ar:"1280/549",thumb:"2221467966-69576b8a0bf38e369bcb511044625a883b222962a9106ed07ad8f8e7563b78d2",
   frase:{en:"Skeleton musicians on an altar and a widow who comes back.",es:"Músicos calavera en un altar y una viuda que regresa."},
@@ -634,7 +639,7 @@ const NEG=[
   p:{es:"Dirijo la IA como a un equipo de rodaje. Spots, cortos, videoclips y campañas con personajes, mundos y movimiento hechos con criterio de cine.",en:"I direct AI like a film crew. Spots, shorts, music videos and campaigns, with characters, worlds and motion made with a filmmaker’s eye."},
   p2:{es:"Dirigimos la IA como a un equipo de rodaje. Spots, cortos, videoclips y campañas con personajes, mundos y movimiento hechos con criterio de cine.",en:"We direct AI like a film crew. Spots, shorts, music videos and campaigns, with characters, worlds and motion made with a filmmaker’s eye."},
   subs:[
-   {id:"videos",n:{es:"Videos",en:"Films"},ids:["guachicol","rebanado","tierra","probadita","todosantos","stop","paz","ysi","walmart","jinete","ludica","volcan"]}]}
+   {id:"videos",n:{es:"Videos",en:"Films"},ids:["guachicol","rebanado","tierra","nuncallego","probadita","todosantos","stop","paz","ysi","walmart","jinete","ludica","volcan"]}]}
 ];
 if(ESTUDIO){const k=NEG.findIndex(n=>n.id===ESTUDIO);if(k>=0){const solo=NEG[k];NEG.length=0;NEG.push(solo)}}
 const CATS=NEG.flatMap(n=>n.subs.map((s,k)=>Object.assign(s,{neg:n,k})));
@@ -649,6 +654,7 @@ const CAP={
  todosantos:{w:100,cols:"1.8fr 0.55fr 0.55fr",m:[{i:"tds_musicos",ar:"5504/3072"},{i:"tds_viejo2",ar:"1438/2576"},{i:"tds_xolo",ar:"3392/5056"}]},
  jinete:{w:100,cols:"1fr",m:[{i:"jinete_rostro",ar:"3168/1344"}]},
  pasajeros:{w:100,cols:"1fr 1fr 1fr",m:[{i:"pas_sombra",ar:"1733/2600"},{i:"pas_xolo",ar:"1733/2600"},{i:"pas_matones",ar:"1733/2600"}]},
+ nuncallego:{w:100,cols:"1fr",m:[{th:"2231878299-a32292f50367f4c005f6ecc348c611aa2179f94e5109e0486bce00de4cea3f52",ar:"16/9"}]},
  tierra:{w:100,cols:"1fr",m:[{th:"2231876705-5c94de4bc6d08366337f78eacc73b2b7cc128fed3e577bc13621a5af0716d0a7",ar:"16/9"}]},
  archivo:{w:100,cols:"1fr 1fr 1fr 1fr",m:[{i:"arch_tren",ar:"1696/2528"},{i:"arch_zapatista",ar:"1856/2304"},{i:"arch_casulla",ar:"1792/2400"},{i:"arch_pez",ar:"1792/2400"}]},
  walmart:{w:84,cols:"1fr",m:[{th:"2191584596-9df8dd55853448ac0114c19acf71c890b42e3fee19abffddcb648e05469261c4",ar:"16/9"}]},
