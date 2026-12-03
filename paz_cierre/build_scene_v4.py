@@ -121,10 +121,10 @@ nt.links.new(tex.outputs[1], am.inputs[0]); nt.links.new(fv.outputs[0], am.input
 nt.links.new(trn.outputs[0], mix.inputs[1]); nt.links.new(em.outputs[0], mix.inputs[2]); nt.links.new(mix.outputs[0], out.inputs[0])
 dove = plane("dove", 16, 9, (0, 0, 0), dm); DOVE_NT, DOVE_TINT = nt, tint
 # la paloma entra desde fuera de cuadro: el plano completo llega desde la izquierda
-IN_D, IN_F = 7.2, 36
+IN_D, IN_F = 7.2, int(os.environ.get('IN_F', 36)); IN0 = int(os.environ.get('IN0', 1))   # IN0: cuadro donde arranca el corte
 def enter_x(f):
-    t = min(max((f - 1) / (IN_F - 1.0), 0.0), 1.0); return -IN_D * (1 - t) ** 2.2
-for f in range(1, IN_F + 1):
+    t = min(max((f - IN0) / (IN_F - 1.0), 0.0), 1.0); return -IN_D * (1 - t) ** 2.2
+for f in range(IN0, IN0 + IN_F + 1):
     dove.location = (enter_x(f), 0, 0); dove.keyframe_insert("location", frame=f)
 for f, v in ((98, 0.0), (112, 1.0)): tv.outputs[0].default_value = v; tv.outputs[0].keyframe_insert("default_value", frame=f)
 for f, v in ((112, 1.0), (113, 0.0)): fv.outputs[0].default_value = v; fv.outputs[0].keyframe_insert("default_value", frame=f)
@@ -337,6 +337,9 @@ outdir = os.path.join(HERE, os.environ.get("OUT", "render_v3")); os.makedirs(out
 if mode == "stills":
     for f in [int(x) for x in os.environ.get("FRAMES", "60,110,118,126,134,150").split(",")]:
         sc.frame_set(f); sc.render.filepath = os.path.join(outdir, f"still_{f:03d}.png"); bpy.ops.render.render(write_still=True)
+elif mode == "list":                     # cuadros sueltos con nombre de animacion (corte de 4 s)
+    for f in [int(x) for x in os.environ["FRAMES"].split(",")]:
+        sc.frame_set(f); sc.render.filepath = os.path.join(outdir, f"f_{f:04d}.png"); bpy.ops.render.render(write_still=True)
 else:
     sc.frame_start = int(os.environ.get("START", 1)); sc.frame_end = int(os.environ.get("END", NF)); sc.render.filepath = os.path.join(outdir, "f_"); bpy.ops.render.render(animation=True)
 print("DONE")
