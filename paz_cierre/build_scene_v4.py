@@ -206,8 +206,8 @@ CARD_Y = 0.05                                             # detras de la paloma 
 def _ease_out(t): t = min(max(t, 0), 1); return 1 - (1 - t) ** 3
 for f in range(CARD_F0, 156):
     g = _ease_out((f - CARD_F0) / (CARD_F1 - CARD_F0)); mv = ease((f - 136) / 18.0)
-    sx_ = max(g * (1.22 * (1 - mv) + mv), 0.001); sz_ = max(g * (1.08 * (1 - mv) + mv), 0.001)
-    card.location = ((_dcx - 0.12) * (1 - mv), CARD_Y, _dcz * (1 - mv) + CARD_Z * mv); card.scale = (CARD_W * sx_, 1, CARD_H * sz_)
+    sx_ = max(g * (1.32 * (1 - mv) + mv), 0.001); sz_ = max(g * (1.08 * (1 - mv) + mv), 0.001)
+    card.location = ((_dcx - 0.26) * (1 - mv), CARD_Y, _dcz * (1 - mv) + CARD_Z * mv); card.scale = (CARD_W * sx_, 1, CARD_H * sz_)
     card.keyframe_insert("location", frame=f); card.keyframe_insert("scale", frame=f)
 card.hide_render = True; card.keyframe_insert("hide_render", frame=1); card.keyframe_insert("hide_render", frame=CARD_F0-1)
 card.hide_render = False; card.keyframe_insert("hide_render", frame=CARD_F0)
