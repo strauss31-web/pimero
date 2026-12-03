@@ -28,8 +28,19 @@ for t in tr:
     if nl:
         sz = ndimage.sum(leaf, lab, range(1, nl + 1)); leaf = leaf & np.isin(lab, [k + 1 for k, v in enumerate(sz) if v >= 40])
     Z = ndimage.binary_dilation(leaf, iterations=7) & roi & ~core
-    key = sstep((d - 12.0) / 30.0)
-    key = np.where(Z, key, 0.0)
+    # rama: solo hojas y tallo (mas oscuros que el fondo). La ramita palida de la punta se va.
+    dk = bg.mean(axis=2) - s.mean(axis=2)
+    lm = ndimage.binary_fill_holes(Z & (dk > 30))
+    l2, n2 = ndimage.label(lm)
+    if n2:
+        sz = ndimage.sum(lm, l2, range(1, n2 + 1)); lm = np.isin(l2, [k + 1 for k, v in enumerate(sz) if v >= 60])
+    op = ndimage.binary_opening(lm, structure=np.ones((3, 3)), iterations=2)
+    lm = (lm & ndimage.binary_dilation(op, iterations=2)) | (lm & (dk > 62))          # lo fino solo se queda si es tallo oscuro
+    lm = (ndimage.gaussian_filter(lm.astype(np.float32), 1.6) > 0.5) | (lm & (dk > 62) & ~ndimage.binary_dilation(op, iterations=3))   # borde de hoja liso, tallo intacto
+    l2, n2 = ndimage.label(lm)
+    if n2:
+        sz = ndimage.sum(lm, l2, range(1, n2 + 1)); lm = np.isin(l2, [k + 1 for k, v in enumerate(sz) if v >= 60])
+    key = sstep((ndimage.gaussian_filter(lm.astype(np.float32), 1.1) - 0.30) / 0.50)
     # cuerpo: matte anterior sin la rama gorda, orilla metida 1 px y suavizada
     body = A0 & ~ndimage.binary_dilation(Z, iterations=2)
     body = ndimage.binary_opening(body, iterations=2)
@@ -41,9 +52,10 @@ for t in tr:
     ab = ndimage.gaussian_filter(body.astype(np.float32), 1.7); ab = sstep((ab - 0.36) / 0.56)
     a = np.maximum(ab, key)
     # union pico-rama: dentro de Z, lo que era paloma en el matte anterior y no es fondo se conserva
-    a = np.maximum(a, np.where(Z & A0, sstep((d - 8.0) / 20.0), 0.0))
+    nearb = ndimage.binary_dilation(body, iterations=12)
+    a = np.maximum(a, np.where(Z & A0 & nearb, sstep((d - 8.0) / 20.0), 0.0))
     # costuras y huequitos (brillos de hoja del color del fondo): se cierran solo donde el matte anterior ya decia paloma
-    closed = ndimage.binary_closing(a > 0.5, structure=np.ones((3, 3)), iterations=3) & A0
+    closed = ndimage.binary_closing(a > 0.5, structure=np.ones((3, 3)), iterations=3) & A0 & (nearb | lm)
     a = np.maximum(a, sstep((ndimage.gaussian_filter(closed.astype(np.float32), 1.2) - 0.36) / 0.56))
     a = ndimage.gaussian_filter(a, 0.6)
     rgb = np.clip(s, 0, 255).astype(np.uint8)
