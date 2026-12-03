@@ -120,6 +120,12 @@ fv = value_node(nt, "fade"); am = nt.nodes.new("ShaderNodeMath"); am.operation =
 nt.links.new(tex.outputs[1], am.inputs[0]); nt.links.new(fv.outputs[0], am.inputs[1]); nt.links.new(am.outputs[0], mix.inputs[0])
 nt.links.new(trn.outputs[0], mix.inputs[1]); nt.links.new(em.outputs[0], mix.inputs[2]); nt.links.new(mix.outputs[0], out.inputs[0])
 dove = plane("dove", 16, 9, (0, 0, 0), dm); DOVE_NT, DOVE_TINT = nt, tint
+# la paloma entra desde fuera de cuadro: el plano completo llega desde la izquierda
+IN_D, IN_F = 7.2, 36
+def enter_x(f):
+    t = min(max((f - 1) / (IN_F - 1.0), 0.0), 1.0); return -IN_D * (1 - t) ** 2.2
+for f in range(1, IN_F + 1):
+    dove.location = (enter_x(f), 0, 0); dove.keyframe_insert("location", frame=f)
 for f, v in ((98, 0.0), (112, 1.0)): tv.outputs[0].default_value = v; tv.outputs[0].keyframe_insert("default_value", frame=f)
 for f, v in ((112, 1.0), (113, 0.0)): fv.outputs[0].default_value = v; fv.outputs[0].keyframe_insert("default_value", frame=f)
 
@@ -180,7 +186,7 @@ for k in range(1, E_K + 1):
     for f in range(1, NF + 1):
         c = e_collapse(f) if f >= 1 + k * E_DT else 0.0      # antes de que arranque su clip el eco no existe
         cv.outputs[0].default_value = c; cv.outputs[0].keyframe_insert("default_value", frame=f)
-        ob.location = (-k * E_DX * c, 0.1 + 0.03 * k, 0); ob.keyframe_insert("location", frame=f)
+        ob.location = (-k * E_DX * c + enter_x(f - k * E_DT), 0.1 + 0.03 * k, 0); ob.keyframe_insert("location", frame=f)
 
 # ---------- tarjeta morada del logo (crece al final e invierte a blanco lo que cubre) ----------
 CARD_W, CARD_H, CARD_R, CARD_Z = 7.14, 6.63, 0.077, 0.37     # proporciones del logo oficial (ancho 1178 / paloma 825 * 5)
@@ -200,8 +206,8 @@ CARD_Y = 0.05                                             # detras de la paloma 
 def _ease_out(t): t = min(max(t, 0), 1); return 1 - (1 - t) ** 3
 for f in range(CARD_F0, 156):
     g = _ease_out((f - CARD_F0) / (CARD_F1 - CARD_F0)); mv = ease((f - 136) / 18.0)
-    sx_ = max(g * (1.22 * (1 - mv) + mv), 0.001); sz_ = max(g * (1.12 * (1 - mv) + mv), 0.001)
-    card.location = ((_dcx - 0.12) * (1 - mv), CARD_Y, (_dcz + 0.03) * (1 - mv) + CARD_Z * mv); card.scale = (CARD_W * sx_, 1, CARD_H * sz_)
+    sx_ = max(g * (1.22 * (1 - mv) + mv), 0.001); sz_ = max(g * (1.08 * (1 - mv) + mv), 0.001)
+    card.location = ((_dcx - 0.12) * (1 - mv), CARD_Y, _dcz * (1 - mv) + CARD_Z * mv); card.scale = (CARD_W * sx_, 1, CARD_H * sz_)
     card.keyframe_insert("location", frame=f); card.keyframe_insert("scale", frame=f)
 card.hide_render = True; card.keyframe_insert("hide_render", frame=1); card.keyframe_insert("hide_render", frame=CARD_F0-1)
 card.hide_render = False; card.keyframe_insert("hide_render", frame=CARD_F0)
@@ -259,11 +265,11 @@ bpy.context.view_layer.update()
 centers = [((b[0] + b[1]) / 2 - midx) * K for b in LJ["boxes"]]
 FINAL_Z = -1.60
 LET_Y = -0.6   # las letras viven DELANTE de la paloma, la estela y el morph: nunca quedan tapadas
-Z_APP = -3.42  # altura aparente: tercio inferior, con aire respecto al borde y a la paloma
+Z_APP = -3.56  # altura aparente: tercio inferior, con aire respecto al borde y a la paloma
 for i, l in enumerate(letters):
     fx = centers[i]
-    f_start, f_end = 8, 168            # las tres letras crecen juntas: la palabra nunca se ve escalonada
-    f_grow = 144
+    f_start, f_end = 8, 170            # las tres letras crecen juntas: la palabra nunca se ve escalonada
+    f_grow = 136; F_OUT1 = 144; F_IN0 = 150
     Y0, Y1 = 42.0, 30.0          # "distancia virtual": solo define la escala aparente
     for f in range(f_start, f_end+1):
         t = (f - f_start) / (f_end - f_start)
@@ -271,8 +277,13 @@ for i, l in enumerate(letters):
             u = (f - f_start) / (f_grow - f_start); yv = Y0 + (Y1 - Y0) * u
             sa = 22.222 / (22.222 + yv); z = Z_APP; x = fx * sa * 1.12
         else:
-            u = ease((f - f_grow) / (f_end - f_grow)); yv = Y1 + (0.1 - Y1) * u
-            sa = 22.222 / (22.222 + yv); z = Z_APP * (1 - u) + FINAL_Z * u; x = fx * sa * (1.12 * (1 - u) + u / 0.9955)
+            # la palabra nunca cruza el borde del cuadro: la chica se retira abajo y PAZ nace blanca dentro del cuadro
+            sa1 = 22.222 / (22.222 + Y1); saF = 22.222 / (22.222 + 0.1)
+            if f < F_OUT1:
+                q = 1 - ease((f - f_grow) / float(F_OUT1 - f_grow)); sa = sa1 * max(q, 0.0005); z = Z_APP; x = fx * sa * 1.12
+            else:
+                q = min(max((f - F_IN0) / float(f_end - F_IN0), 0.0), 1.0); q = 1 - (1 - q) ** 3
+                sa = saF * max(q, 0.0005); z = FINAL_Z; x = fx * sa / 0.9955
         s_real = sa * (22.222 + LET_Y) / 22.222
         # hijas de la cámara: la palabra queda derecha y estable en cuadro aunque la cámara se mueva
         kx = (22.222 + LET_Y) / 22.222
