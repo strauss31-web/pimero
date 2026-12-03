@@ -11,12 +11,12 @@ S = np.asarray(Image.open(f"b_rgba/{HOLD:04d}.png"))[..., 3] > 128
 S = ndimage.binary_fill_holes(S)
 ys, xs = np.nonzero(S); sx0, sx1 = xs.min(), xs.max(); scx, scy = xs.mean(), ys.mean()
 
-lg = np.asarray(Image.open("logo_dove_full.png")); lh, lw = lg.shape[:2]
+lg = np.asarray(Image.open("logo_hi.png")); lh, lw = lg.shape[:2]
+pu, pv = lw / 371.0, lh / 250.0   # los polígonos están en coords del logo viejo (371x250)
 scale = 0.98 * (sx1 - sx0) / lw; tw, th = int(lw * scale), int(lh * scale)
 # trazo del logo con bordes suaves (sin escalones del png original)
-Tg = np.asarray(Image.open("logo_clean4x.png"))[..., 3]
-Tg = np.asarray(Image.fromarray(Tg).resize((tw, th), Image.LANCZOS)).astype(float)
-Tg = ndimage.gaussian_filter(Tg, 0.8); Tm = Tg > 127
+Tg = np.asarray(Image.fromarray(lg[..., 3]).resize((tw, th), Image.LANCZOS)).astype(float)
+Tg = ndimage.gaussian_filter(Tg, 0.6); Tm = Tg > 127
 ox = int(scx - tw / 2); oy = int(scy - th / 2)
 T = np.zeros_like(S); T[oy:oy+th, ox:ox+tw] = Tm
 
@@ -25,12 +25,12 @@ BODY = [(255,52),(285,62),(305,100),(290,120),(280,140),(262,170),(232,200),(192
 WING = [(10,15),(60,20),(120,45),(178,118),(150,112),(90,88),(40,62),(5,36)]
 LOWER = [(18,112),(40,118),(80,135),(120,160),(150,190),(165,198),(176,160),(178,118),(120,108),(60,104),(30,100)]
 _pm = Image.new("L", (W, H), 0); _d = ImageDraw.Draw(_pm)
-for poly in (BODY, WING, LOWER): _d.polygon([(ox + u*scale, oy + v*scale) for u, v in poly], fill=255)
+for poly in (BODY, WING, LOWER): _d.polygon([(ox + u*pu*scale, oy + v*pv*scale) for u, v in poly], fill=255)
 T_full = (np.asarray(_pm) > 0) | T
 T_full = ndimage.binary_closing(T_full, structure=np.ones((7,7))); T_full = ndimage.binary_fill_holes(T_full)
 T_full = ndimage.gaussian_filter(T_full.astype(float), 2.0) > 0.5
 Image.fromarray((T_full*255).astype(np.uint8)).crop((400,0,1550,900)).save(f"{OUT}/t_full.png")
-def L(u, v): return (ox + u * scale, oy + v * scale)
+def L(u, v): return (ox + u * pu * scale, oy + v * pv * scale)
 
 P_real = np.array([(1335,440),(1280,350),(1050,420),(580,60),(1210,215),(800,560),(660,840),(980,720),(1220,560),(1460,480),(1180,470)], float)
 P_logo = np.array([L(*p) for p in [(305,100),(255,55),(178,118),(10,15),(225,62),(20,115),(80,230),(210,222),(283,135),(355,55),(262,112)]], float)
