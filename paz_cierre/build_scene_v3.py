@@ -6,7 +6,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 CLIP = os.environ.get("CLIP", "fr_rgba")          # carpeta de PNG RGBA
 TRACK = os.environ.get("TRACK", "track.json")
-FPS, NF = 24, 168
+FPS, NF = 24, 180
 CLIP_LEN = 112
 W, H = 1920, 1080
 PURPLE = (0.118, 0.022, 0.172, 1)
@@ -19,7 +19,18 @@ def ease(t): t = min(max(t, 0), 1); return t*t*(3-2*t)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
 sc.render.engine = 'CYCLES'; sc.render.compositor_device = 'CPU'
-sc.cycles.device = 'CPU'; sc.cycles.samples = int(os.environ.get("SAMPLES", 48))
+sc.cycles.samples = int(os.environ.get("SAMPLES", 48))
+if os.environ.get("DEVICE", "CPU") == "GPU":
+    cp = bpy.context.preferences.addons['cycles'].preferences
+    for ctype in ('OPTIX', 'CUDA'):
+        try:
+            cp.compute_device_type = ctype; cp.get_devices()
+            for d in cp.devices: d.use = (d.type != 'CPU')
+            if any(d.use for d in cp.devices): print("GPU:", ctype, [d.name for d in cp.devices if d.use]); break
+        except Exception as e: print("no", ctype, e)
+    sc.cycles.device = 'GPU'
+else:
+    sc.cycles.device = 'CPU'
 sc.cycles.use_denoising = True; sc.cycles.transparent_max_bounces = 64; sc.cycles.max_bounces = 6
 try: sc.cycles.denoiser = 'OPENIMAGEDENOISE'
 except Exception: pass
@@ -216,8 +227,8 @@ for j in range(5):
         wake_mesh(f"fiber{tag}{j}", p, fr_, 0.12 + 0.04*j, 0.28).data.materials.append(wake_mat(f"f{tag}{j}", 1.25, 30 + 6*j, 0.8))
 
 # ---------- letras PAZ desde el fondo ----------
-font = bpy.data.fonts.load("/usr/share/fonts/opentype/inter/InterDisplay-Black.otf")
-font_i = bpy.data.fonts.load("/usr/share/fonts/opentype/inter/InterDisplay-SemiBoldItalic.otf")
+font = bpy.data.fonts.load(os.path.join(os.environ.get("FONTDIR", "/usr/share/fonts/opentype/inter"), "InterDisplay-Black.otf"))
+font_i = bpy.data.fonts.load(os.path.join(os.environ.get("FONTDIR", "/usr/share/fonts/opentype/inter"), "InterDisplay-SemiBoldItalic.otf"))
 def solid(name, col, rough):
     m = bpy.data.materials.new(name); m.use_nodes = True; p = m.node_tree.nodes["Principled BSDF"]
     p.inputs["Base Color"].default_value = col; p.inputs["Roughness"].default_value = rough; return m
@@ -231,37 +242,42 @@ letters = [text_obj("L"+ch, ch, font, 2.9, 0.55, letter_m) for ch in "PAZ"]
 bpy.context.view_layer.update()
 widths = [l.dimensions.x for l in letters]; gap = 0.22; tot = sum(widths) + gap*2; xpos = -tot/2
 FINAL_Z = -1.45
+LET_Y = -0.6   # las letras viven DELANTE de la paloma, la estela y el morph: nunca quedan tapadas
+Z_APP = -3.9   # altura aparente (franja inferior, por debajo del punto más bajo de la paloma)
 for i, l in enumerate(letters):
     fx = xpos + widths[i]/2; xpos += widths[i] + gap
-    f_start, f_end = 8 + i*4, 150 + i*5
-    # trayectoria: muy lejos (y=70), desplazada, girando; llega plana al frente
-    far = (fx*2.6 + (i-1)*5.0, 70, -7.0 + (i-1)*1.5)
+    f_start, f_end = 8, 166 + i*3
+    f_grow = 144
+    Y0, Y1 = 42.0, 30.0          # "distancia virtual": solo define la escala aparente
     for f in range(f_start, f_end+1):
         t = (f - f_start) / (f_end - f_start)
-        if t < 0.55: te = 0.36 * (t / 0.55)                 # deriva lenta de y=70 a y=45
-        else:        te = 0.36 + 0.64 * ease((t - 0.55) / 0.45)  # llegada larga con freno
-        y = far[1] + (0.1 - far[1]) * te
-        x = far[0] + (fx - far[0]) * te
-        z = far[2] + (FINAL_Z - far[2]) * te
-        l.location = (x, y, z)
-        spin = (1 - ease(t)) ** 1.5
-        l.rotation_euler = (math.radians(90 + 25*spin*math.sin(f*0.08 + i)), math.radians(-40*spin), math.radians((60 - i*40)*spin))
-        l.keyframe_insert("location", frame=f); l.keyframe_insert("rotation_euler", frame=f)
+        if f < f_grow:
+            u = (f - f_start) / (f_grow - f_start); yv = Y0 + (Y1 - Y0) * u
+            sa = 22.222 / (22.222 + yv); z = Z_APP; x = fx * 0.9
+        else:
+            u = ease((f - f_grow) / (f_end - f_grow)); yv = Y1 + (0.1 - Y1) * u
+            sa = 22.222 / (22.222 + yv); z = Z_APP * (1 - u) + FINAL_Z * u; x = fx * 0.9 * (1 - u) + fx * u
+        s_real = sa * (22.222 + LET_Y) / 22.222
+        l.location = (x * (22.222 + LET_Y) / 22.222, LET_Y, z * (22.222 + LET_Y) / 22.222)
+        l.scale = (s_real, s_real, s_real)
+        spin = (1 - ease(min((f - f_start) / (f_grow + 12 - f_start), 1))) ** 2
+        l.rotation_euler = (math.radians(90 + 6*spin*math.sin(f*0.1 + i)), math.radians(-10*spin), math.radians(8*spin*math.cos(f*0.07 + i)))
+        l.keyframe_insert("location", frame=f); l.keyframe_insert("scale", frame=f); l.keyframe_insert("rotation_euler", frame=f)
     l.hide_render = True; l.keyframe_insert("hide_render", frame=1); l.keyframe_insert("hide_render", frame=f_start-1)
     l.hide_render = False; l.keyframe_insert("hide_render", frame=f_start)
 
 # ---------- hashtag ----------
 tag_m = solid("tag", PURPLE, 0.4)
 tag = text_obj("tag", "#MéxicoExigePaz", font_i, 0.62, 0.0, tag_m)
-tag.location = (0, -0.1, -3.55); tag.keyframe_insert("location", frame=159)
-tag.location = (0, -0.1, -3.25); tag.keyframe_insert("location", frame=168)
-tag.scale = (0, 0, 0); tag.keyframe_insert("scale", frame=158); tag.scale = (1, 1, 1); tag.keyframe_insert("scale", frame=159)
+tag.location = (0, -0.1, -3.55); tag.keyframe_insert("location", frame=171)
+tag.location = (0, -0.1, -3.25); tag.keyframe_insert("location", frame=180)
+tag.scale = (0, 0, 0); tag.keyframe_insert("scale", frame=170); tag.scale = (1, 1, 1); tag.keyframe_insert("scale", frame=171)
 ucu = bpy.data.curves.new("under", 'CURVE'); ucu.dimensions = '3D'; ucu.bevel_depth = 0.03; ucu.fill_mode = 'FULL'; ucu.bevel_factor_mapping_end = 'SPLINE'
 usp = ucu.splines.new('BEZIER'); usp.bezier_points.add(2)
 for bp, p in zip(usp.bezier_points, [(-2.6,-0.1,-3.72),(0,-0.1,-3.65),(2.6,-0.1,-3.74)]):
     bp.co = p; bp.handle_left_type = bp.handle_right_type = 'AUTO'
 under = bpy.data.objects.new("under", ucu); sc.collection.objects.link(under); under.data.materials.append(tag_m)
-ucu.bevel_factor_end = 0; ucu.keyframe_insert("bevel_factor_end", frame=160); ucu.bevel_factor_end = 1; ucu.keyframe_insert("bevel_factor_end", frame=168)
+ucu.bevel_factor_end = 0; ucu.keyframe_insert("bevel_factor_end", frame=172); ucu.bevel_factor_end = 1; ucu.keyframe_insert("bevel_factor_end", frame=180)
 
 # ---------- compositor: bloom ----------
 ct = bpy.data.node_groups.new("comp", 'CompositorNodeTree'); sc.compositing_node_group = ct
@@ -271,13 +287,23 @@ gl = ct.nodes.new("CompositorNodeGlare"); gl.inputs["Type"].default_value = 'Blo
 for k, v in (("Threshold", 1.0), ("Size", 0.6), ("Strength", 0.45)): gl.inputs[k].default_value = v
 ct.links.new(rl.outputs[0], gl.inputs[0]); ct.links.new(gl.outputs[0], go.inputs[0])
 
+
+iso = os.environ.get("ISOLATE")
+if iso:
+    sc.render.film_transparent = True; sc.compositing_node_group = None; sc.cycles.use_denoising = False
+    for ob in sc.objects:
+        if ob.type in ('CAMERA', 'LIGHT', 'EMPTY'): continue
+        is_letter = ob.name in ("LP", "LA", "LZ")
+        hide = (not is_letter) if iso == "letters" else (is_letter or ob.name == "bg")
+        if hide: ob.animation_data_clear(); ob.hide_render = True
+
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, "paz_cierre_v3.blend"))
 
-mode = sys.argv[-1] if len(sys.argv) > 1 else "stills"
+mode = os.environ.get("MODE", sys.argv[-1] if len(sys.argv) > 1 else "stills")
 outdir = os.path.join(HERE, os.environ.get("OUT", "render_v3")); os.makedirs(outdir, exist_ok=True)
 if mode == "stills":
     for f in [int(x) for x in os.environ.get("FRAMES", "60,110,118,126,134,150").split(",")]:
         sc.frame_set(f); sc.render.filepath = os.path.join(outdir, f"still_{f:03d}.png"); bpy.ops.render.render(write_still=True)
 else:
-    sc.frame_start = int(os.environ.get("START", 1)); sc.render.filepath = os.path.join(outdir, "f_"); bpy.ops.render.render(animation=True)
+    sc.frame_start = int(os.environ.get("START", 1)); sc.frame_end = int(os.environ.get("END", NF)); sc.render.filepath = os.path.join(outdir, "f_"); bpy.ops.render.render(animation=True)
 print("DONE")
