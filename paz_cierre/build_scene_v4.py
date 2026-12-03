@@ -111,15 +111,15 @@ em = nt.nodes.new("ShaderNodeEmission"); em.inputs[1].default_value = 1.0
 tex = nt.nodes.new("ShaderNodeTexImage"); img = bpy.data.images.load(os.path.join(HERE, CLIP, "0001.png")); tex.image = img
 img.source = 'SEQUENCE'; tex.image_user.frame_duration = CLIP_LEN; tex.image_user.frame_start = 1; tex.image_user.use_auto_refresh = True
 tint = nt.nodes.new("ShaderNodeMix"); tint.data_type = 'RGBA'; tint.inputs[7].default_value = PURPLE
-tv = value_node(nt, "tint"); gam = nt.nodes.new("ShaderNodeGamma"); gam.inputs[1].default_value = 0.72
-bc = nt.nodes.new("ShaderNodeBrightContrast"); bc.inputs[1].default_value = 0.10; bc.inputs[2].default_value = 0.06
+tv = value_node(nt, "tint"); gam = nt.nodes.new("ShaderNodeGamma"); gam.inputs[1].default_value = 0.62
+bc = nt.nodes.new("ShaderNodeBrightContrast"); bc.inputs[1].default_value = 0.14; bc.inputs[2].default_value = 0.05
 nt.links.new(tex.outputs[0], gam.inputs[0]); nt.links.new(gam.outputs[0], bc.inputs[0])
 nt.links.new(tv.outputs[0], tint.inputs[0]); nt.links.new(bc.outputs[0], tint.inputs[6])
 nt.links.new(tint.outputs[2], em.inputs[0])
 fv = value_node(nt, "fade"); am = nt.nodes.new("ShaderNodeMath"); am.operation = 'MULTIPLY'
 nt.links.new(tex.outputs[1], am.inputs[0]); nt.links.new(fv.outputs[0], am.inputs[1]); nt.links.new(am.outputs[0], mix.inputs[0])
 nt.links.new(trn.outputs[0], mix.inputs[1]); nt.links.new(em.outputs[0], mix.inputs[2]); nt.links.new(mix.outputs[0], out.inputs[0])
-dove = plane("dove", 16, 9, (0, 0, 0), dm)
+dove = plane("dove", 16, 9, (0, 0, 0), dm); DOVE_NT, DOVE_TINT = nt, tint
 for f, v in ((98, 0.0), (112, 1.0)): tv.outputs[0].default_value = v; tv.outputs[0].keyframe_insert("default_value", frame=f)
 for f, v in ((112, 1.0), (113, 0.0)): fv.outputs[0].default_value = v; fv.outputs[0].keyframe_insert("default_value", frame=f)
 
@@ -147,101 +147,40 @@ DW = 5.0; s_final = DW / (meta["logo_w_px"] / 120.0)
 ld.location = (pcx, -0.2, pcz); ld.scale = (1, 1, 1); ld.keyframe_insert("location", frame=136); ld.keyframe_insert("scale", frame=136)
 ld.location = (0, -0.2, 1.75); ld.scale = (s_final, 1, s_final); ld.keyframe_insert("location", frame=154); ld.keyframe_insert("scale", frame=154)
 
-# ---------- estela ----------
-PRE = 40
-def path_from(xs, ys, phase, amp):
-    pts, frames = [], []
-    x_first, z_first = px(xs[0], ys[0])
-    for i in range(PRE):
-        t = i / PRE
-        xx = -13 + (x_first + 13) * (t**0.85)
-        zz = z_first + (1-t)**1.2 * (2.8 * (1 if amp > 0 else -1)) + math.sin(t*math.pi*1.2 + phase) * amp * (1-t)
-        pts.append((xx, zz)); frames.append(1 - (PRE - i))
-    for f in range(NF):
-        k = min(f, len(xs) - 1)
-        pts.append(px(xs[k], ys[k])); frames.append(f + 1)
-    return pts, frames
-
-def wake_mesh(name, pts, frames, width, y, brush=0.9):
-    verts, faces, age, vpos = [], [], [], []
-    n = len(pts)
-    sp = np.array([math.hypot(pts[min(i+1,n-1)][0]-pts[max(i-1,0)][0], pts[min(i+1,n-1)][1]-pts[max(i-1,0)][1]) for i in range(n)])
-    sp = gaussian_filter1d(sp, 2.0); sp = sp / (np.percentile(sp[PRE:], 90) + 1e-6)
-    bw = (1 - brush) + brush * np.clip(sp, 0.5, 1.3)      # ancho relativo por velocidad del ala
-    DX = gaussian_filter1d(np.array([pts[min(i+1,n-1)][0]-pts[max(i-1,0)][0] for i in range(n)]), 3.0)
-    DZ = gaussian_filter1d(np.array([pts[min(i+1,n-1)][1]-pts[max(i-1,0)][1] for i in range(n)]), 3.0)
-    # radio de curvatura: el ancho nunca supera el radio del giro (sin abanicos ni rayas en los quiebres del aleteo)
-    th = np.unwrap(np.arctan2(DZ, DX)); dth = np.abs(np.gradient(th)); ds = np.hypot(DX, DZ) / 2 + 1e-6
-    wmax = gaussian_filter1d(np.minimum(1.6 * ds / (dth + 1e-4), 99.0), 2.0)
-    for i, (x, z) in enumerate(pts):
-        dx, dz = float(DX[i]), float(DZ[i]); L = math.hypot(dx, dz) or 1e-6
-        nx, nz = -dz/L, dx/L
-        w = width * (0.55 + 0.45 * min(1, i / PRE)) * float(bw[i])
-        w = min(w, float(wmax[i]))
-        verts += [(x - nx*w/2, y, z - nz*w/2), (x + nx*w/2, y, z + nz*w/2)]
-        age += [frames[i], frames[i]]; vpos += [0.0, 1.0]
-        if i: faces.append((2*i-2, 2*i-1, 2*i+1, 2*i))
-    me = bpy.data.meshes.new(name); me.from_pydata(verts, [], faces)
-    at = me.attributes.new("age", 'FLOAT', 'POINT'); at.data.foreach_set("value", age)
-    av = me.attributes.new("v", 'FLOAT', 'POINT'); av.data.foreach_set("value", vpos)
-    ob = bpy.data.objects.new(name, me); sc.collection.objects.link(ob); ob.visible_shadow = False
-    for p in me.polygons: p.use_smooth = True
-    return ob
-
-def wake_mat(name, strength, life, gain, col=None):
-    m, nt = new_mat(name)
+# ---------- estela v8: ecos del aleteo (cuadros anteriores de la paloma, tenidos de morado) que terminan formando la tarjeta ----------
+E_K, E_DT, E_DX = 7, 3, 0.10
+E_LIGHT = (0.806, 0.716, 0.905, 1); E_MID = (0.305, 0.141, 0.515, 1)
+def M(nt, op, a=None, b=None, c=None):
+    n = nt.nodes.new("ShaderNodeMath"); n.operation = op
+    for i, v in enumerate((a, b, c)):
+        if v is None: continue
+        if isinstance(v, (int, float)): n.inputs[i].default_value = v
+        else: nt.links.new(v, n.inputs[i])
+    return n.outputs[0]
+def e_collapse(f):
+    c = min(max((117 - f) / 9.0, 0.0), 1.0); return c * c * (3 - 2 * c)
+for k in range(1, E_K + 1):
+    u = (k - 1) / (E_K - 1)
+    m, nt = new_mat(f"echo{k}")
     out = nt.nodes.new("ShaderNodeOutputMaterial"); mix = nt.nodes.new("ShaderNodeMixShader"); trn = nt.nodes.new("ShaderNodeBsdfTransparent")
-    em = nt.nodes.new("ShaderNodeEmission"); em.inputs[0].default_value = col or PURPLE_GLOW; em.inputs[1].default_value = strength
-    age = nt.nodes.new("ShaderNodeAttribute"); age.attribute_name = "age"
-    vv = nt.nodes.new("ShaderNodeAttribute"); vv.attribute_name = "v"
-    fr = value_node(nt, "frame")
-    # edad = frame actual - frame en que la paloma pasó por ahí
-    sub = nt.nodes.new("ShaderNodeMath"); sub.operation = 'SUBTRACT'; nt.links.new(fr.outputs[0], sub.inputs[0]); nt.links.new(age.outputs["Fac"], sub.inputs[1])
-    # visible solo si edad >= 0 y se apaga en `life` frames
-    tail = nt.nodes.new("ShaderNodeMapRange"); tail.inputs[1].default_value = 0; tail.inputs[2].default_value = life; tail.inputs[3].default_value = 1; tail.inputs[4].default_value = 0
-    nt.links.new(sub.outputs[0], tail.inputs[0])
-    head = nt.nodes.new("ShaderNodeMapRange"); head.inputs[1].default_value = 0; head.inputs[2].default_value = 6; head.inputs[3].default_value = 0; head.inputs[4].default_value = 1; nt.links.new(sub.outputs[0], head.inputs[0])
-    tp = nt.nodes.new("ShaderNodeMath"); tp.operation = 'POWER'; tp.inputs[1].default_value = 1.2; nt.links.new(tail.outputs[0], tp.inputs[0])
-    # borde suave transversal
-    ev = nt.nodes.new("ShaderNodeMath"); ev.operation = 'MULTIPLY_ADD'; ev.inputs[1].default_value = 2.0; ev.inputs[2].default_value = -1.0; nt.links.new(vv.outputs["Fac"], ev.inputs[0])
-    ea = nt.nodes.new("ShaderNodeMath"); ea.operation = 'ABSOLUTE'; nt.links.new(ev.outputs[0], ea.inputs[0])
-    ep = nt.nodes.new("ShaderNodeMath"); ep.operation = 'MULTIPLY'; nt.links.new(ea.outputs[0], ep.inputs[0]); nt.links.new(ea.outputs[0], ep.inputs[1])
-    en = nt.nodes.new("ShaderNodeMath"); en.operation = 'MULTIPLY'; en.inputs[1].default_value = -4.5; nt.links.new(ep.outputs[0], en.inputs[0])
-    e1 = nt.nodes.new("ShaderNodeMath"); e1.operation = 'EXPONENT'; nt.links.new(en.outputs[0], e1.inputs[0])
-    # apagado global (durante el morph)
-    gv = value_node(nt, "global")
-    m1 = nt.nodes.new("ShaderNodeMath"); m1.operation = 'MULTIPLY'; nt.links.new(tp.outputs[0], m1.inputs[0]); nt.links.new(head.outputs[0], m1.inputs[1])
-    m2 = nt.nodes.new("ShaderNodeMath"); m2.operation = 'MULTIPLY'; nt.links.new(m1.outputs[0], m2.inputs[0]); nt.links.new(e1.outputs[0], m2.inputs[1])
-    m3 = nt.nodes.new("ShaderNodeMath"); m3.operation = 'MULTIPLY'; nt.links.new(m2.outputs[0], m3.inputs[0]); nt.links.new(gv.outputs[0], m3.inputs[1])
-    nz = nt.nodes.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 0.9; nz.inputs["Detail"].default_value = 2
-    nm = nt.nodes.new("ShaderNodeMapRange"); nm.inputs[1].default_value = 0.3; nm.inputs[2].default_value = 0.7; nm.inputs[3].default_value = 0.7; nm.inputs[4].default_value = 1.1
-    nt.links.new(nz.outputs["Fac"], nm.inputs[0])
-    m3b = nt.nodes.new("ShaderNodeMath"); m3b.operation = 'MULTIPLY'; nt.links.new(m3.outputs[0], m3b.inputs[0]); nt.links.new(nm.outputs[0], m3b.inputs[1])
-    m4 = nt.nodes.new("ShaderNodeMath"); m4.operation = 'MULTIPLY'; m4.inputs[1].default_value = gain; nt.links.new(m3b.outputs[0], m4.inputs[0])
-    nt.links.new(m4.outputs[0], mix.inputs[0]); nt.links.new(trn.outputs[0], mix.inputs[1]); nt.links.new(em.outputs[0], mix.inputs[2]); nt.links.new(mix.outputs[0], out.inputs[0])
-    for f in range(1, NF+1):
-        fr.outputs[0].default_value = f; fr.outputs[0].keyframe_insert("default_value", frame=f)
-    for f, v in ((1, 1.0), (116, 1.0), (150, 0.0)): gv.outputs[0].default_value = v; gv.outputs[0].keyframe_insert("default_value", frame=f)
+    em = nt.nodes.new("ShaderNodeEmission"); em.inputs[1].default_value = 1.0
+    tex = nt.nodes.new("ShaderNodeTexImage"); tex.image = img
+    tex.image_user.frame_duration = CLIP_LEN; tex.image_user.frame_start = 1 + k * E_DT; tex.image_user.use_auto_refresh = True
+    g = nt.nodes.new("ShaderNodeGamma"); g.inputs[1].default_value = 0.4545; nt.links.new(tex.outputs[0], g.inputs[0])
+    bw = nt.nodes.new("ShaderNodeRGBToBW"); nt.links.new(g.outputs[0], bw.inputs[0])
+    t = M(nt, 'MULTIPLY', M(nt, 'MINIMUM', M(nt, 'MAXIMUM', M(nt, 'DIVIDE', M(nt, 'SUBTRACT', bw.outputs[0], 0.30), 0.65), 0.0), 1.0), 0.55)
+    base = tuple(E_MID[i] * (1 - u) + PURPLE[i] * u for i in range(3)) + (1,)
+    cm = nt.nodes.new("ShaderNodeMix"); cm.data_type = 'RGBA'; cm.inputs[6].default_value = base; cm.inputs[7].default_value = E_LIGHT
+    nt.links.new(t, cm.inputs[0]); nt.links.new(cm.outputs[2], em.inputs[0])
+    cv = value_node(nt, "collapse")
+    a = M(nt, 'MULTIPLY', M(nt, 'MULTIPLY', tex.outputs[1], 0.62 * (1 - u) ** 0.9 + 0.10), cv.outputs[0])
+    nt.links.new(a, mix.inputs[0]); nt.links.new(trn.outputs[0], mix.inputs[1]); nt.links.new(em.outputs[0], mix.inputs[2]); nt.links.new(mix.outputs[0], out.inputs[0])
     m.blend_method = 'BLEND'
-    return m
-
-pA, fA = path_from(tx + 15, ty + 25, 0.0, 1.2)
-pB, fB = path_from(bx + 10, by - 25, 1.8, -1.0)
-pC, fC = path_from(cx - 60, cy, 0.9, 0.5)
-GLOW_CORE = (0.30, 0.08, 0.50, 1)
-wake_mesh("wakeA_core", pA, fA, 0.55, 0.3).data.materials.append(wake_mat("wA1", 1.0, 260, 1.0, GLOW_CORE))
-wake_mesh("wakeA_mid", pA, fA, 1.7, 0.32).data.materials.append(wake_mat("wA1b", 1.0, 260, 1.0))
-wake_mesh("wakeA_soft", pA, fA, 2.6, 0.35).data.materials.append(wake_mat("wA2", 1.0, 260, 0.65))
-wake_mesh("wakeB_core", pB, fB, 0.52, 0.3).data.materials.append(wake_mat("wB1", 1.0, 260, 1.0, GLOW_CORE))
-wake_mesh("wakeB_mid", pB, fB, 1.6, 0.32).data.materials.append(wake_mat("wB1b", 1.0, 260, 1.0))
-wake_mesh("wakeB_soft", pB, fB, 2.4, 0.35).data.materials.append(wake_mat("wB2", 1.0, 260, 0.65))
-wake_mesh("wakeC_soft", pC, fC, 2.8, 0.4).data.materials.append(wake_mat("wC", 1.0, 260, 0.4))
-import random; random.seed(7)
-for j in range(5):
-    for tag, (xs_, ys_, ph, am) in (("A", (tx + 15, ty + 25, 0.0, 1.2)), ("B", (bx + 10, by - 25, 1.8, -1.0))):
-        off = (j - 2) * 0.22
-        p, fr_ = path_from(xs_ + off*60, ys_ + random.uniform(-40, 40), ph + j*0.7, am * random.uniform(0.6, 1.3))
-        wake_mesh(f"fiber{tag}{j}", p, fr_, 0.12 + 0.04*j, 0.28).data.materials.append(wake_mat(f"f{tag}{j}", 1.0, 200 + 12*j, 0.95, GLOW_CORE))
+    ob = plane(f"echo{k}", 16, 9, (0, 0.1 + 0.03 * k, 0), m); ob.visible_shadow = False
+    for f in range(1, NF + 1):
+        c = e_collapse(f) if f >= 1 + k * E_DT else 0.0      # antes de que arranque su clip el eco no existe
+        cv.outputs[0].default_value = c; cv.outputs[0].keyframe_insert("default_value", frame=f)
+        ob.location = (-k * E_DX * c, 0.1 + 0.03 * k, 0); ob.keyframe_insert("location", frame=f)
 
 # ---------- tarjeta morada del logo (crece al final e invierte a blanco lo que cubre) ----------
 CARD_W, CARD_H, CARD_R, CARD_Z = 7.14, 6.63, 0.077, 0.37     # proporciones del logo oficial (ancho 1178 / paloma 825 * 5)
@@ -255,10 +194,15 @@ def rounded_rect(name, r, n=64):
 card = rounded_rect("card", CARD_R / (CARD_W/CARD_H) if False else CARD_R)
 cm, nt = new_mat("card"); out = nt.nodes.new("ShaderNodeOutputMaterial"); em = nt.nodes.new("ShaderNodeEmission")
 em.inputs[0].default_value = PURPLE; em.inputs[1].default_value = 1.0; nt.links.new(em.outputs[0], out.inputs[0]); card.data.materials.append(cm)
-card.location = (0, -0.1, CARD_Z)
-CARD_F0, CARD_F1 = 174, 186
-card.scale = (0.001, 1, 0.001); card.keyframe_insert("scale", frame=CARD_F0)
-card.scale = (CARD_W, 1, CARD_H); card.keyframe_insert("scale", frame=CARD_F1)
+CARD_F0, CARD_F1 = 97, 115
+_dcx, _dcz = px((549 + 1470) / 2.0, (39 + 868) / 2.0)      # centro de la paloma detenida
+CARD_Y = 0.05                                             # detras de la paloma real, delante de los ecos
+def _ease_out(t): t = min(max(t, 0), 1); return 1 - (1 - t) ** 3
+for f in range(CARD_F0, 156):
+    g = _ease_out((f - CARD_F0) / (CARD_F1 - CARD_F0)); mv = ease((f - 136) / 18.0)
+    sx_ = max(g * (1.22 * (1 - mv) + mv), 0.001); sz_ = max(g * (1.12 * (1 - mv) + mv), 0.001)
+    card.location = ((_dcx - 0.12) * (1 - mv), CARD_Y, (_dcz + 0.03) * (1 - mv) + CARD_Z * mv); card.scale = (CARD_W * sx_, 1, CARD_H * sz_)
+    card.keyframe_insert("location", frame=f); card.keyframe_insert("scale", frame=f)
 card.hide_render = True; card.keyframe_insert("hide_render", frame=1); card.keyframe_insert("hide_render", frame=CARD_F0-1)
 card.hide_render = False; card.keyframe_insert("hide_render", frame=CARD_F0)
 def inside_card(nt):
@@ -275,6 +219,7 @@ def purple_or_white(nt):
     nt.links.new(inside_card(nt), mx.inputs[0]); return mx.outputs[2]
 
 nt = MORPH_NT; nt.links.new(purple_or_white(nt), [n for n in nt.nodes if n.type == "EMISSION"][0].inputs[0])
+DOVE_NT.links.new(purple_or_white(DOVE_NT), DOVE_TINT.inputs[7])   # sobre la tarjeta la paloma se vuelve silueta blanca
 
 # ---------- letras PAZ desde el fondo ----------
 font = bpy.data.fonts.load(os.path.join(os.environ.get("FONTDIR", "/usr/share/fonts/opentype/inter"), "InterDisplay-Black.otf"))
@@ -360,7 +305,7 @@ for k, v in (("Threshold", 1.0), ("Size", 0.6), ("Strength", 0.45)): gl.inputs[k
 ct.links.new(rl.outputs[0], gl.inputs[0]); ct.links.new(gl.outputs[0], go.inputs[0])
 # el bloom se apaga antes del logo final: orillas limpias sobre la tarjeta morada
 _st = gl.inputs["Strength"]
-for _f, _v in ((1, 0.45), (166, 0.45), (174, 0.0)):
+for _f, _v in ((1, 0.45), (90, 0.45), (98, 0.0)):
     _st.default_value = _v; _st.keyframe_insert("default_value", frame=_f)
 
 
