@@ -167,7 +167,7 @@ def wake_mesh(name, pts, frames, width, y, brush=0.9):
     n = len(pts)
     sp = np.array([math.hypot(pts[min(i+1,n-1)][0]-pts[max(i-1,0)][0], pts[min(i+1,n-1)][1]-pts[max(i-1,0)][1]) for i in range(n)])
     sp = gaussian_filter1d(sp, 2.0); sp = sp / (np.percentile(sp[PRE:], 90) + 1e-6)
-    bw = (1 - brush) + brush * np.clip(sp, 0.15, 1.3)      # ancho relativo por velocidad del ala
+    bw = (1 - brush) + brush * np.clip(sp, 0.5, 1.3)      # ancho relativo por velocidad del ala
     DX = gaussian_filter1d(np.array([pts[min(i+1,n-1)][0]-pts[max(i-1,0)][0] for i in range(n)]), 3.0)
     DZ = gaussian_filter1d(np.array([pts[min(i+1,n-1)][1]-pts[max(i-1,0)][1] for i in range(n)]), 3.0)
     # radio de curvatura: el ancho nunca supera el radio del giro (sin abanicos ni rayas en los quiebres del aleteo)
@@ -201,7 +201,7 @@ def wake_mat(name, strength, life, gain, col=None):
     tail = nt.nodes.new("ShaderNodeMapRange"); tail.inputs[1].default_value = 0; tail.inputs[2].default_value = life; tail.inputs[3].default_value = 1; tail.inputs[4].default_value = 0
     nt.links.new(sub.outputs[0], tail.inputs[0])
     head = nt.nodes.new("ShaderNodeMapRange"); head.inputs[1].default_value = 0; head.inputs[2].default_value = 6; head.inputs[3].default_value = 0; head.inputs[4].default_value = 1; nt.links.new(sub.outputs[0], head.inputs[0])
-    tp = nt.nodes.new("ShaderNodeMath"); tp.operation = 'POWER'; tp.inputs[1].default_value = 1.6; nt.links.new(tail.outputs[0], tp.inputs[0])
+    tp = nt.nodes.new("ShaderNodeMath"); tp.operation = 'POWER'; tp.inputs[1].default_value = 1.2; nt.links.new(tail.outputs[0], tp.inputs[0])
     # borde suave transversal
     ev = nt.nodes.new("ShaderNodeMath"); ev.operation = 'MULTIPLY_ADD'; ev.inputs[1].default_value = 2.0; ev.inputs[2].default_value = -1.0; nt.links.new(vv.outputs["Fac"], ev.inputs[0])
     ea = nt.nodes.new("ShaderNodeMath"); ea.operation = 'ABSOLUTE'; nt.links.new(ev.outputs[0], ea.inputs[0])
@@ -221,7 +221,7 @@ def wake_mat(name, strength, life, gain, col=None):
     nt.links.new(m4.outputs[0], mix.inputs[0]); nt.links.new(trn.outputs[0], mix.inputs[1]); nt.links.new(em.outputs[0], mix.inputs[2]); nt.links.new(mix.outputs[0], out.inputs[0])
     for f in range(1, NF+1):
         fr.outputs[0].default_value = f; fr.outputs[0].keyframe_insert("default_value", frame=f)
-    for f, v in ((1, 1.0), (92, 1.0), (112, 0.0)): gv.outputs[0].default_value = v; gv.outputs[0].keyframe_insert("default_value", frame=f)
+    for f, v in ((1, 1.0), (116, 1.0), (150, 0.0)): gv.outputs[0].default_value = v; gv.outputs[0].keyframe_insert("default_value", frame=f)
     m.blend_method = 'BLEND'
     return m
 
@@ -229,19 +229,19 @@ pA, fA = path_from(tx + 15, ty + 25, 0.0, 1.2)
 pB, fB = path_from(bx + 10, by - 25, 1.8, -1.0)
 pC, fC = path_from(cx - 60, cy, 0.9, 0.5)
 GLOW_CORE = (0.30, 0.08, 0.50, 1)
-wake_mesh("wakeA_core", pA, fA, 0.45, 0.3).data.materials.append(wake_mat("wA1", 1.0, 62, 1.0, GLOW_CORE))
-wake_mesh("wakeA_mid", pA, fA, 1.4, 0.32).data.materials.append(wake_mat("wA1b", 1.0, 60, 0.85))
-wake_mesh("wakeA_soft", pA, fA, 2.2, 0.35).data.materials.append(wake_mat("wA2", 1.0, 72, 0.5))
-wake_mesh("wakeB_core", pB, fB, 0.42, 0.3).data.materials.append(wake_mat("wB1", 1.0, 62, 1.0, GLOW_CORE))
-wake_mesh("wakeB_mid", pB, fB, 1.3, 0.32).data.materials.append(wake_mat("wB1b", 1.0, 60, 0.85))
-wake_mesh("wakeB_soft", pB, fB, 2.0, 0.35).data.materials.append(wake_mat("wB2", 1.0, 72, 0.5))
-wake_mesh("wakeC_soft", pC, fC, 2.8, 0.4).data.materials.append(wake_mat("wC", 1.0, 72, 0.3))
+wake_mesh("wakeA_core", pA, fA, 0.55, 0.3).data.materials.append(wake_mat("wA1", 1.0, 260, 1.0, GLOW_CORE))
+wake_mesh("wakeA_mid", pA, fA, 1.7, 0.32).data.materials.append(wake_mat("wA1b", 1.0, 260, 1.0))
+wake_mesh("wakeA_soft", pA, fA, 2.6, 0.35).data.materials.append(wake_mat("wA2", 1.0, 260, 0.65))
+wake_mesh("wakeB_core", pB, fB, 0.52, 0.3).data.materials.append(wake_mat("wB1", 1.0, 260, 1.0, GLOW_CORE))
+wake_mesh("wakeB_mid", pB, fB, 1.6, 0.32).data.materials.append(wake_mat("wB1b", 1.0, 260, 1.0))
+wake_mesh("wakeB_soft", pB, fB, 2.4, 0.35).data.materials.append(wake_mat("wB2", 1.0, 260, 0.65))
+wake_mesh("wakeC_soft", pC, fC, 2.8, 0.4).data.materials.append(wake_mat("wC", 1.0, 260, 0.4))
 import random; random.seed(7)
 for j in range(5):
     for tag, (xs_, ys_, ph, am) in (("A", (tx + 15, ty + 25, 0.0, 1.2)), ("B", (bx + 10, by - 25, 1.8, -1.0))):
         off = (j - 2) * 0.22
         p, fr_ = path_from(xs_ + off*60, ys_ + random.uniform(-40, 40), ph + j*0.7, am * random.uniform(0.6, 1.3))
-        wake_mesh(f"fiber{tag}{j}", p, fr_, 0.12 + 0.04*j, 0.28).data.materials.append(wake_mat(f"f{tag}{j}", 1.0, 36 + 7*j, 0.9, GLOW_CORE))
+        wake_mesh(f"fiber{tag}{j}", p, fr_, 0.12 + 0.04*j, 0.28).data.materials.append(wake_mat(f"f{tag}{j}", 1.0, 200 + 12*j, 0.95, GLOW_CORE))
 
 # ---------- tarjeta morada del logo (crece al final e invierte a blanco lo que cubre) ----------
 CARD_W, CARD_H, CARD_R, CARD_Z = 7.14, 6.63, 0.077, 0.37     # proporciones del logo oficial (ancho 1178 / paloma 825 * 5)
@@ -309,29 +309,31 @@ def letter_obj(name, paths, box, extrude, mat):
     ob = bpy.data.objects.new(name, cu); sc.collection.objects.link(ob); ob.data.materials.append(mat)
     ob.rotation_euler = (math.radians(90), 0, 0); return ob
 letters = [letter_obj("L"+ch, LJ["letters"][ch], LJ["boxes"][i], 0.75, letter_m) for i, ch in enumerate("PAZ")]
+for _l in letters: _l.parent = cam; _l.rotation_euler = (0, 0, 0)
 bpy.context.view_layer.update()
 centers = [((b[0] + b[1]) / 2 - midx) * K for b in LJ["boxes"]]
 FINAL_Z = -1.60
 LET_Y = -0.6   # las letras viven DELANTE de la paloma, la estela y el morph: nunca quedan tapadas
-Z_APP = -3.9   # altura aparente (franja inferior, por debajo del punto más bajo de la paloma)
+Z_APP = -3.42  # altura aparente: tercio inferior, con aire respecto al borde y a la paloma
 for i, l in enumerate(letters):
     fx = centers[i]
-    f_start, f_end = 8, 166 + i*3
+    f_start, f_end = 8, 168            # las tres letras crecen juntas: la palabra nunca se ve escalonada
     f_grow = 144
     Y0, Y1 = 42.0, 30.0          # "distancia virtual": solo define la escala aparente
     for f in range(f_start, f_end+1):
         t = (f - f_start) / (f_end - f_start)
         if f < f_grow:
             u = (f - f_start) / (f_grow - f_start); yv = Y0 + (Y1 - Y0) * u
-            sa = 22.222 / (22.222 + yv); z = Z_APP; x = fx * 0.9
+            sa = 22.222 / (22.222 + yv); z = Z_APP; x = fx * sa * 1.12
         else:
             u = ease((f - f_grow) / (f_end - f_grow)); yv = Y1 + (0.1 - Y1) * u
-            sa = 22.222 / (22.222 + yv); z = Z_APP * (1 - u) + FINAL_Z * u; x = fx * 0.9 * (1 - u) + fx * u
+            sa = 22.222 / (22.222 + yv); z = Z_APP * (1 - u) + FINAL_Z * u; x = fx * sa * (1.12 * (1 - u) + u / 0.9955)
         s_real = sa * (22.222 + LET_Y) / 22.222
-        l.location = (x * (22.222 + LET_Y) / 22.222, LET_Y, z * (22.222 + LET_Y) / 22.222)
+        # hijas de la cámara: la palabra queda derecha y estable en cuadro aunque la cámara se mueva
+        kx = (22.222 + LET_Y) / 22.222
+        l.location = (x * kx, z * kx, -(22.222 + LET_Y))
         l.scale = (s_real, s_real, s_real)
-        spin = (1 - ease(min((f - f_start) / (f_grow + 12 - f_start), 1))) ** 2
-        l.rotation_euler = (math.radians(90 + 6*spin*math.sin(f*0.1 + i)), math.radians(-10*spin), math.radians(8*spin*math.cos(f*0.07 + i)))
+        l.rotation_euler = (0, 0, 0)
         l.keyframe_insert("location", frame=f); l.keyframe_insert("scale", frame=f); l.keyframe_insert("rotation_euler", frame=f)
     l.hide_render = True; l.keyframe_insert("hide_render", frame=1); l.keyframe_insert("hide_render", frame=f_start-1)
     l.hide_render = False; l.keyframe_insert("hide_render", frame=f_start)
@@ -362,6 +364,7 @@ for _f, _v in ((1, 0.45), (166, 0.45), (174, 0.0)):
     _st.default_value = _v; _st.keyframe_insert("default_value", frame=_f)
 
 
+if os.environ.get("NOFX"): sc.compositing_node_group = None; sc.cycles.use_denoising = False
 iso = os.environ.get("ISOLATE")
 if iso:
     sc.render.film_transparent = True; sc.compositing_node_group = None; sc.cycles.use_denoising = False
