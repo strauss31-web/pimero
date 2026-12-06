@@ -1,0 +1,345 @@
+"""Cierre PAZ v3 (morph real): paloma real + estela luminosa + letras 3D desde el fondo + morph natural. Blender 5.x (bpy)."""
+import bpy, json, math, sys, os
+from scipy.ndimage import gaussian_filter1d
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CLIP = os.environ.get("CLIP", "fr_rgba")          # carpeta de PNG RGBA
+TRACK = os.environ.get("TRACK", "track.json")
+FPS, NF = 24, 196
+CLIP_LEN = 112
+W, H = 1920, 1080
+PURPLE = (0.118, 0.022, 0.172, 1)
+PURPLE_GLOW = (0.24, 0.06, 0.42, 1)   # morado de marca, luminoso pero sin virar a rosa
+
+def px(x, y): return (x - 960) / 120.0, (540 - y) / 120.0
+def ease(t): t = min(max(t, 0), 1); return t*t*(3-2*t)
+
+# ---------- escena ----------
+bpy.ops.wm.read_factory_settings(use_empty=True)
+sc = bpy.context.scene
+sc.render.engine = 'CYCLES'; sc.render.compositor_device = 'CPU'
+sc.cycles.samples = int(os.environ.get("SAMPLES", 48))
+if os.environ.get("DEVICE", "CPU") == "GPU":
+    cp = bpy.context.preferences.addons['cycles'].preferences
+    for ctype in ('OPTIX', 'CUDA'):
+        try:
+            cp.compute_device_type = ctype; cp.get_devices()
+            for d in cp.devices: d.use = (d.type != 'CPU')
+            if any(d.use for d in cp.devices): print("GPU:", ctype, [d.name for d in cp.devices if d.use]); break
+        except Exception as e: print("no", ctype, e)
+    sc.cycles.device = 'GPU'
+else:
+    sc.cycles.device = 'CPU'
+sc.cycles.use_denoising = True; sc.cycles.transparent_max_bounces = 64; sc.cycles.max_bounces = 6
+try: sc.cycles.denoiser = 'OPENIMAGEDENOISE'
+except Exception: pass
+sc.render.fps = FPS; sc.frame_start, sc.frame_end = 1, NF
+scale = float(os.environ.get("RES", 1.0))
+sc.render.resolution_x, sc.render.resolution_y = int(W*scale), int(H*scale)
+sc.render.image_settings.file_format = 'PNG'
+sc.view_settings.view_transform = 'Standard'
+
+# cámara: a 22.222 u. el plano y=0 mide 16x9. Leve dolly lateral para que se lea la profundidad.
+cam_d = bpy.data.cameras.new("cam"); cam_d.lens = 50; cam_d.sensor_width = 36; cam_d.sensor_fit = 'HORIZONTAL'
+cam_d.dof.use_dof = True; cam_d.dof.focus_distance = 22.222; cam_d.dof.aperture_fstop = 1.4
+cam = bpy.data.objects.new("cam", cam_d); sc.collection.objects.link(cam); sc.camera = cam
+cam.rotation_euler = (math.radians(90), 0, 0)
+cam.location = (-1.6, -22.222, 0.5); cam.keyframe_insert("location", frame=1)
+cam.location = (0, -22.222, 0); cam.keyframe_insert("location", frame=156)
+tgt = bpy.data.objects.new("cam_tgt", None); sc.collection.objects.link(tgt); tgt.location = (0, 0, 0)
+c = cam.constraints.new('TRACK_TO'); c.target = tgt; c.track_axis = 'TRACK_NEGATIVE_Z'; c.up_axis = 'UP_Y'
+
+# luces
+def light(name, kind, energy, col, loc, rot, size=None):
+    d = bpy.data.lights.new(name, kind); d.energy = energy; d.color = col
+    if size: d.size = size
+    o = bpy.data.objects.new(name, d); sc.collection.objects.link(o); o.location = loc; o.rotation_euler = [math.radians(a) for a in rot]
+    return o
+light("key", 'AREA', 2500, (1, 0.96, 0.92), (-9, -10, 9), (50, -35, -20), 6)
+light("fill", 'AREA', 600, (0.85, 0.75, 1.0), (10, -8, -2), (80, 45, 0), 10)
+light("rim", 'AREA', 1800, (0.8, 0.5, 1.0), (6, 8, 6), (-55, 30, 0), 6)
+light("front", 'AREA', 1500, (1, 0.98, 1.0), (0, -20, 2.5), (83, 0, 0), 16)
+light("top", 'AREA', 900, (1, 0.95, 1.0), (-2, -6, 9), (35, -8, 0), 8)
+wd = bpy.data.worlds.new("w"); sc.world = wd; wd.use_nodes = True
+wd.node_tree.nodes["Background"].inputs[0].default_value = (0.85, 0.8, 0.95, 1); wd.node_tree.nodes["Background"].inputs[1].default_value = 0.5
+
+# ---------- materiales ----------
+def new_mat(name):
+    m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); return m, nt
+def value_node(nt, name):
+    v = nt.nodes.new("ShaderNodeValue"); v.name = v.label = name; return v
+def plane(name, w, h, loc, mat, y=0):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata([(-w/2,0,-h/2),(w/2,0,-h/2),(w/2,0,h/2),(-w/2,0,h/2)], [], [(0,1,2,3)])
+    uv = me.uv_layers.new()
+    for i,(u,v) in enumerate([(0,0),(1,0),(1,1),(0,1)]): uv.data[i].uv = (u,v)
+    ob = bpy.data.objects.new(name, me); ob.location = loc; sc.collection.objects.link(ob)
+    ob.data.materials.append(mat); ob.visible_shadow = False; return ob
+
+# fondo degradado + halo
+bgm, nt = new_mat("bg")
+out = nt.nodes.new("ShaderNodeOutputMaterial"); em = nt.nodes.new("ShaderNodeEmission"); em.inputs[1].default_value = 1.0
+tc = nt.nodes.new("ShaderNodeTexCoord"); mp = nt.nodes.new("ShaderNodeMapping"); mp.inputs[2].default_value = (0, math.radians(90), 0)
+g1 = nt.nodes.new("ShaderNodeTexGradient"); nt.links.new(tc.outputs["Generated"], mp.inputs[0]); nt.links.new(mp.outputs[0], g1.inputs[0])
+ramp = nt.nodes.new("ShaderNodeValToRGB"); ramp.color_ramp.elements[0].color = (0.33, 0.20, 0.55, 1); ramp.color_ramp.elements[0].position = 0.0
+ramp.color_ramp.elements[1].color = (0.93, 0.90, 0.97, 1); ramp.color_ramp.elements[1].position = 0.85
+e = ramp.color_ramp.elements.new(0.45); e.color = (0.68, 0.56, 0.84, 1)
+nt.links.new(g1.outputs[0], ramp.inputs[0])
+g2 = nt.nodes.new("ShaderNodeTexGradient"); g2.gradient_type = 'SPHERICAL'
+mp2 = nt.nodes.new("ShaderNodeMapping"); mp2.inputs[1].default_value = (-0.5, 0, -0.5); mp2.inputs[3].default_value = (1.0, 1, 1.5)
+nt.links.new(tc.outputs["Generated"], mp2.inputs[0]); nt.links.new(mp2.outputs[0], g2.inputs[0])
+pw = nt.nodes.new("ShaderNodeMath"); pw.operation = 'POWER'; pw.inputs[1].default_value = 2.0
+mul = nt.nodes.new("ShaderNodeMath"); mul.operation = 'MULTIPLY'; mul.inputs[1].default_value = 0.5
+nt.links.new(g2.outputs[0], pw.inputs[0]); nt.links.new(pw.outputs[0], mul.inputs[0])
+mixc = nt.nodes.new("ShaderNodeMix"); mixc.data_type = 'RGBA'; mixc.inputs[7].default_value = (0.95, 0.90, 1.0, 1)
+nt.links.new(mul.outputs[0], mixc.inputs[0]); nt.links.new(ramp.outputs[0], mixc.inputs[6]); nt.links.new(mixc.outputs[2], em.inputs[0])
+nt.links.new(em.outputs[0], out.inputs[0])
+plane("bg", 160, 90, (0, 50, 0), bgm)
+
+# ---------- tracking ----------
+tr = json.load(open(os.path.join(HERE, TRACK)))
+def smooth(k, s): return gaussian_filter1d(np.array([t[k] for t in tr], float), s)
+cx, cy = smooth("cx", 2), smooth("cy", 2)
+x0, x1, y0, y1 = (smooth(k, 2) for k in ("x0","x1","y0","y1"))
+tx, ty, bx, by = (smooth(k, 3.5) for k in ("tx","ty","bx","by"))
+
+# ---------- paloma real: tinte morado + fundido ----------
+dm, nt = new_mat("dove")
+out = nt.nodes.new("ShaderNodeOutputMaterial"); mix = nt.nodes.new("ShaderNodeMixShader"); trn = nt.nodes.new("ShaderNodeBsdfTransparent")
+em = nt.nodes.new("ShaderNodeEmission"); em.inputs[1].default_value = 1.0
+tex = nt.nodes.new("ShaderNodeTexImage"); img = bpy.data.images.load(os.path.join(HERE, CLIP, "0001.png")); tex.image = img
+img.source = 'SEQUENCE'; tex.image_user.frame_duration = CLIP_LEN; tex.image_user.frame_start = 1; tex.image_user.use_auto_refresh = True
+tint = nt.nodes.new("ShaderNodeMix"); tint.data_type = 'RGBA'; tint.inputs[7].default_value = PURPLE
+tv = value_node(nt, "tint"); gam = nt.nodes.new("ShaderNodeGamma"); gam.inputs[1].default_value = 0.62
+bc = nt.nodes.new("ShaderNodeBrightContrast"); bc.inputs[1].default_value = 0.14; bc.inputs[2].default_value = 0.05
+nt.links.new(tex.outputs[0], gam.inputs[0]); nt.links.new(gam.outputs[0], bc.inputs[0])
+nt.links.new(tv.outputs[0], tint.inputs[0]); nt.links.new(bc.outputs[0], tint.inputs[6])
+nt.links.new(tint.outputs[2], em.inputs[0])
+fv = value_node(nt, "fade"); am = nt.nodes.new("ShaderNodeMath"); am.operation = 'MULTIPLY'
+nt.links.new(tex.outputs[1], am.inputs[0]); nt.links.new(fv.outputs[0], am.inputs[1]); nt.links.new(am.outputs[0], mix.inputs[0])
+nt.links.new(trn.outputs[0], mix.inputs[1]); nt.links.new(em.outputs[0], mix.inputs[2]); nt.links.new(mix.outputs[0], out.inputs[0])
+dove = plane("dove", 16, 9, (0, 0, 0), dm); DOVE_NT, DOVE_TINT = nt, tint
+# la paloma entra desde fuera de cuadro: el plano completo llega desde la izquierda
+IN_D, IN_F = 7.2, int(os.environ.get('IN_F', 36)); IN0 = int(os.environ.get('IN0', 1))   # IN0: cuadro donde arranca el corte
+def enter_x(f):
+    t = min(max((f - IN0) / (IN_F - 1.0), 0.0), 1.0); return -IN_D * (1 - t) ** 2.2
+for f in range(IN0, IN0 + IN_F + 1):
+    dove.location = (enter_x(f), 0, 0); dove.keyframe_insert("location", frame=f)
+for f, v in ((98, 0.0), (112, 1.0)): tv.outputs[0].default_value = v; tv.outputs[0].keyframe_insert("default_value", frame=f)
+for f, v in ((112, 1.0), (113, 0.0)): fv.outputs[0].default_value = v; fv.outputs[0].keyframe_insert("default_value", frame=f)
+
+# ---------- morph (secuencia generada por morph2.py) ----------
+meta = json.load(open(os.path.join(HERE, "morph", "meta.json")))
+NM = meta["n"]; MSTART = 112
+mm, nt = new_mat("morph")
+out = nt.nodes.new("ShaderNodeOutputMaterial"); mix = nt.nodes.new("ShaderNodeMixShader"); trn = nt.nodes.new("ShaderNodeBsdfTransparent")
+em = nt.nodes.new("ShaderNodeEmission"); em.inputs[1].default_value = 1.0
+tex = nt.nodes.new("ShaderNodeTexImage"); mimg = bpy.data.images.load(os.path.join(HERE, "morph", "m_000.png")); tex.image = mimg; tex.interpolation = "Cubic"
+mimg.source = 'SEQUENCE'; tex.image_user.frame_duration = NM + 1; tex.image_user.frame_start = MSTART; tex.image_user.frame_offset = -1; tex.image_user.use_auto_refresh = True
+MORPH_NT = nt
+mf = value_node(nt, "fade"); am = nt.nodes.new("ShaderNodeMath"); am.operation = 'MULTIPLY'
+nt.links.new(tex.outputs[1], am.inputs[0]); nt.links.new(mf.outputs[0], am.inputs[1]); nt.links.new(am.outputs[0], mix.inputs[0])
+nt.links.new(trn.outputs[0], mix.inputs[1]); nt.links.new(em.outputs[0], mix.inputs[2]); nt.links.new(mix.outputs[0], out.inputs[0])
+for f, v in ((MSTART - 1, 0.0), (MSTART, 1.0)): mf.outputs[0].default_value = v; mf.outputs[0].keyframe_insert("default_value", frame=f)
+# plano 16x9 con el origen en el centro del logo dentro del morph (para mover/escalar con pivote)
+pcx, pcz = px(*meta["logo_center"])
+me = bpy.data.meshes.new("morph")
+me.from_pydata([(-8-pcx,0,-4.5-pcz),(8-pcx,0,-4.5-pcz),(8-pcx,0,4.5-pcz),(-8-pcx,0,4.5-pcz)], [], [(0,1,2,3)])
+uv = me.uv_layers.new()
+for i,(u,v) in enumerate([(0,0),(1,0),(1,1),(0,1)]): uv.data[i].uv = (u,v)
+ld = bpy.data.objects.new("morph", me); sc.collection.objects.link(ld); ld.data.materials.append(mm); ld.visible_shadow = False
+DW = 5.0; s_final = DW / (meta["logo_w_px"] / 120.0)
+ld.location = (pcx, -0.2, pcz); ld.scale = (1, 1, 1); ld.keyframe_insert("location", frame=136); ld.keyframe_insert("scale", frame=136)
+ld.location = (0, -0.2, 1.75); ld.scale = (s_final, 1, s_final); ld.keyframe_insert("location", frame=154); ld.keyframe_insert("scale", frame=154)
+
+# ---------- estela v8: ecos del aleteo (cuadros anteriores de la paloma, tenidos de morado) que terminan formando la tarjeta ----------
+E_K, E_DT, E_DX = 7, 3, 0.10
+E_LIGHT = (0.806, 0.716, 0.905, 1); E_MID = (0.305, 0.141, 0.515, 1)
+def M(nt, op, a=None, b=None, c=None):
+    n = nt.nodes.new("ShaderNodeMath"); n.operation = op
+    for i, v in enumerate((a, b, c)):
+        if v is None: continue
+        if isinstance(v, (int, float)): n.inputs[i].default_value = v
+        else: nt.links.new(v, n.inputs[i])
+    return n.outputs[0]
+def e_collapse(f):
+    c = min(max((117 - f) / 9.0, 0.0), 1.0); return c * c * (3 - 2 * c)
+for k in range(1, E_K + 1):
+    u = (k - 1) / (E_K - 1)
+    m, nt = new_mat(f"echo{k}")
+    out = nt.nodes.new("ShaderNodeOutputMaterial"); mix = nt.nodes.new("ShaderNodeMixShader"); trn = nt.nodes.new("ShaderNodeBsdfTransparent")
+    em = nt.nodes.new("ShaderNodeEmission"); em.inputs[1].default_value = 1.0
+    tex = nt.nodes.new("ShaderNodeTexImage"); tex.image = img
+    tex.image_user.frame_duration = CLIP_LEN; tex.image_user.frame_start = 1 + k * E_DT; tex.image_user.use_auto_refresh = True
+    g = nt.nodes.new("ShaderNodeGamma"); g.inputs[1].default_value = 0.4545; nt.links.new(tex.outputs[0], g.inputs[0])
+    bw = nt.nodes.new("ShaderNodeRGBToBW"); nt.links.new(g.outputs[0], bw.inputs[0])
+    t = M(nt, 'MULTIPLY', M(nt, 'MINIMUM', M(nt, 'MAXIMUM', M(nt, 'DIVIDE', M(nt, 'SUBTRACT', bw.outputs[0], 0.30), 0.65), 0.0), 1.0), 0.55)
+    base = tuple(E_MID[i] * (1 - u) + PURPLE[i] * u for i in range(3)) + (1,)
+    cm = nt.nodes.new("ShaderNodeMix"); cm.data_type = 'RGBA'; cm.inputs[6].default_value = base; cm.inputs[7].default_value = E_LIGHT
+    nt.links.new(t, cm.inputs[0]); nt.links.new(cm.outputs[2], em.inputs[0])
+    cv = value_node(nt, "collapse")
+    a = M(nt, 'MULTIPLY', M(nt, 'MULTIPLY', tex.outputs[1], 0.62 * (1 - u) ** 0.9 + 0.10), cv.outputs[0])
+    nt.links.new(a, mix.inputs[0]); nt.links.new(trn.outputs[0], mix.inputs[1]); nt.links.new(em.outputs[0], mix.inputs[2]); nt.links.new(mix.outputs[0], out.inputs[0])
+    m.blend_method = 'BLEND'
+    ob = plane(f"echo{k}", 16, 9, (0, 0.1 + 0.03 * k, 0), m); ob.visible_shadow = False
+    for f in range(1, NF + 1):
+        c = e_collapse(f) if f >= 1 + k * E_DT else 0.0      # antes de que arranque su clip el eco no existe
+        cv.outputs[0].default_value = c; cv.outputs[0].keyframe_insert("default_value", frame=f)
+        ob.location = (-k * E_DX * c + enter_x(f - k * E_DT), 0.1 + 0.03 * k, 0); ob.keyframe_insert("location", frame=f)
+
+# ---------- tarjeta morada del logo (crece al final e invierte a blanco lo que cubre) ----------
+CARD_W, CARD_H, CARD_R, CARD_Z = 7.14, 6.63, 0.077, 0.37     # proporciones del logo oficial (ancho 1178 / paloma 825 * 5)
+def rounded_rect(name, r, n=64):
+    pts = []
+    for cx_, cz_, a0 in ((0.5-r, 0.5-r, 0), (-0.5+r, 0.5-r, 90), (-0.5+r, -0.5+r, 180), (0.5-r, -0.5+r, 270)):
+        for k in range(n+1):
+            a = math.radians(a0 + 90*k/n); pts.append((cx_ + r*math.cos(a), 0, cz_ + r*math.sin(a)))
+    me = bpy.data.meshes.new(name); me.from_pydata(pts, [], [tuple(range(len(pts)))])
+    ob = bpy.data.objects.new(name, me); sc.collection.objects.link(ob); ob.visible_shadow = False; return ob
+card = rounded_rect("card", CARD_R / (CARD_W/CARD_H) if False else CARD_R)
+cm, nt = new_mat("card"); out = nt.nodes.new("ShaderNodeOutputMaterial"); em = nt.nodes.new("ShaderNodeEmission")
+em.inputs[0].default_value = PURPLE; em.inputs[1].default_value = 1.0; nt.links.new(em.outputs[0], out.inputs[0]); card.data.materials.append(cm)
+CARD_F0, CARD_F1 = 97, 115
+_dcx, _dcz = px((549 + 1470) / 2.0, (39 + 868) / 2.0)      # centro de la paloma detenida
+CARD_Y = 0.05                                             # detras de la paloma real, delante de los ecos
+def _ease_out(t): t = min(max(t, 0), 1); return 1 - (1 - t) ** 3
+for f in range(CARD_F0, 156):
+    g = _ease_out((f - CARD_F0) / (CARD_F1 - CARD_F0)); mv = ease((f - 136) / 18.0)
+    sx_ = max(g * (1.32 * (1 - mv) + mv), 0.001); sz_ = max(g * (1.08 * (1 - mv) + mv), 0.001)
+    card.location = ((_dcx - 0.26) * (1 - mv), CARD_Y, _dcz * (1 - mv) + CARD_Z * mv); card.scale = (CARD_W * sx_, 1, CARD_H * sz_)
+    card.keyframe_insert("location", frame=f); card.keyframe_insert("scale", frame=f)
+card.hide_render = True; card.keyframe_insert("hide_render", frame=1); card.keyframe_insert("hide_render", frame=CARD_F0-1)
+card.hide_render = False; card.keyframe_insert("hide_render", frame=CARD_F0)
+def inside_card(nt):
+    """Socket 0..1: 1 donde el punto queda dentro de la tarjeta (coords de objeto de la tarjeta)."""
+    tc = nt.nodes.new("ShaderNodeTexCoord"); tc.object = card
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["Object"], sep.inputs[0])
+    def lt_half(sock):
+        ab = nt.nodes.new("ShaderNodeMath"); ab.operation = 'ABSOLUTE'; nt.links.new(sock, ab.inputs[0])
+        lt = nt.nodes.new("ShaderNodeMath"); lt.operation = 'LESS_THAN'; lt.inputs[1].default_value = 0.5; nt.links.new(ab.outputs[0], lt.inputs[0]); return lt.outputs[0]
+    mul = nt.nodes.new("ShaderNodeMath"); mul.operation = 'MULTIPLY'
+    nt.links.new(lt_half(sep.outputs["X"]), mul.inputs[0]); nt.links.new(lt_half(sep.outputs["Z"]), mul.inputs[1]); return mul.outputs[0]
+def purple_or_white(nt):
+    mx = nt.nodes.new("ShaderNodeMix"); mx.data_type = 'RGBA'; mx.inputs[6].default_value = PURPLE; mx.inputs[7].default_value = (1, 1, 1, 1)
+    nt.links.new(inside_card(nt), mx.inputs[0]); return mx.outputs[2]
+
+nt = MORPH_NT; nt.links.new(purple_or_white(nt), [n for n in nt.nodes if n.type == "EMISSION"][0].inputs[0])
+DOVE_NT.links.new(purple_or_white(DOVE_NT), DOVE_TINT.inputs[7])   # sobre la tarjeta la paloma se vuelve silueta blanca
+
+# ---------- letras PAZ desde el fondo ----------
+font = bpy.data.fonts.load(os.path.join(os.environ.get("FONTDIR", "/usr/share/fonts/opentype/inter"), "InterDisplay-Black.otf"))
+font_i = bpy.data.fonts.load(os.path.join(os.environ.get("FONTDIR", "/usr/share/fonts/opentype/inter"), "InterDisplay-SemiBoldItalic.otf"))
+def solid(name, col, rough):
+    m = bpy.data.materials.new(name); m.use_nodes = True; p = m.node_tree.nodes["Principled BSDF"]
+    p.inputs["Base Color"].default_value = col; p.inputs["Roughness"].default_value = rough; return m
+letter_m = solid("purple", PURPLE, 0.38)
+nt = letter_m.node_tree; nt.links.new(purple_or_white(nt), nt.nodes["Principled BSDF"].inputs["Base Color"])
+def text_obj(name, body, fnt, size, extrude, mat):
+    tc = bpy.data.curves.new(name, 'FONT'); tc.body = body; tc.font = fnt; tc.size = size
+    tc.extrude = extrude; tc.bevel_depth = 0.02 if extrude else 0; tc.bevel_resolution = 3; tc.align_x = 'CENTER'; tc.align_y = 'CENTER'
+    ob = bpy.data.objects.new(name, tc); sc.collection.objects.link(ob); ob.data.materials.append(mat)
+    ob.rotation_euler = (math.radians(90), 0, 0); return ob
+LJ = json.load(open(os.path.join(HERE, "letters.json")))
+DW = 4.55; PAZ_W = DW * 1085 / 825.0                 # ancho de PAZ relativo a la paloma, como en el logo
+K = PAZ_W / (LJ["boxes"][2][1] - LJ["boxes"][0][0])  # unidades por píxel del recorte
+allx0, allx1 = LJ["boxes"][0][0], LJ["boxes"][2][1]; midx = (allx0 + allx1) / 2
+ally0, ally1 = min(b[2] for b in LJ["boxes"]), max(b[3] for b in LJ["boxes"]); midy = (ally0 + ally1) / 2
+def letter_obj(name, paths, box, extrude, mat):
+    cu = bpy.data.curves.new(name, 'CURVE'); cu.dimensions = '2D'; cu.fill_mode = 'BOTH'
+    cu.extrude = extrude; cu.bevel_depth = 0.05; cu.bevel_resolution = 10; cu.resolution_u = 48
+    cx_, cy_ = (box[0] + box[1]) / 2, midy
+    def P(p): return ((p[0] - cx_) * K, (cy_ - p[1]) * K, 0)
+    for pts in paths:
+        spl = cu.splines.new('BEZIER'); spl.bezier_points.add(len(pts) - 1); spl.use_cyclic_u = True
+        for bp, p in zip(spl.bezier_points, pts):
+            bp.co = P(p["co"])
+            bp.handle_left_type = bp.handle_right_type = 'FREE'
+            bp.handle_left = P(p["hl"]) if p["hl"] else bp.co
+            bp.handle_right = P(p["hr"]) if p["hr"] else bp.co
+    ob = bpy.data.objects.new(name, cu); sc.collection.objects.link(ob); ob.data.materials.append(mat)
+    ob.rotation_euler = (math.radians(90), 0, 0); return ob
+letters = [letter_obj("L"+ch, LJ["letters"][ch], LJ["boxes"][i], 0.75, letter_m) for i, ch in enumerate("PAZ")]
+for _l in letters: _l.parent = cam; _l.rotation_euler = (0, 0, 0)
+bpy.context.view_layer.update()
+centers = [((b[0] + b[1]) / 2 - midx) * K for b in LJ["boxes"]]
+FINAL_Z = -1.60
+LET_Y = -0.6   # las letras viven DELANTE de la paloma, la estela y el morph: nunca quedan tapadas
+Z_APP = -3.56  # altura aparente: tercio inferior, con aire respecto al borde y a la paloma
+for i, l in enumerate(letters):
+    fx = centers[i]
+    f_start, f_end = 8, 170            # las tres letras crecen juntas: la palabra nunca se ve escalonada
+    f_grow = 136; F_OUT1 = 144; F_IN0 = 150
+    Y0, Y1 = 42.0, 30.0          # "distancia virtual": solo define la escala aparente
+    for f in range(f_start, f_end+1):
+        t = (f - f_start) / (f_end - f_start)
+        if f < f_grow:
+            u = (f - f_start) / (f_grow - f_start); yv = Y0 + (Y1 - Y0) * u
+            sa = 22.222 / (22.222 + yv); z = Z_APP; x = fx * sa * 1.12
+        else:
+            # la palabra nunca cruza el borde del cuadro: la chica se retira abajo y PAZ nace blanca dentro del cuadro
+            sa1 = 22.222 / (22.222 + Y1); saF = 22.222 / (22.222 + 0.1)
+            if f < F_OUT1:
+                q = 1 - ease((f - f_grow) / float(F_OUT1 - f_grow)); sa = sa1 * max(q, 0.0005); z = Z_APP; x = fx * sa * 1.12
+            else:
+                q = min(max((f - F_IN0) / float(f_end - F_IN0), 0.0), 1.0); q = 1 - (1 - q) ** 3
+                sa = saF * max(q, 0.0005); z = FINAL_Z; x = fx * sa / 0.9955
+        s_real = sa * (22.222 + LET_Y) / 22.222
+        # hijas de la cámara: la palabra queda derecha y estable en cuadro aunque la cámara se mueva
+        kx = (22.222 + LET_Y) / 22.222
+        l.location = (x * kx, z * kx, -(22.222 + LET_Y))
+        l.scale = (s_real, s_real, s_real)
+        l.rotation_euler = (0, 0, 0)
+        l.keyframe_insert("location", frame=f); l.keyframe_insert("scale", frame=f); l.keyframe_insert("rotation_euler", frame=f)
+    l.hide_render = True; l.keyframe_insert("hide_render", frame=1); l.keyframe_insert("hide_render", frame=f_start-1)
+    l.hide_render = False; l.keyframe_insert("hide_render", frame=f_start)
+
+# ---------- hashtag ----------
+tag_m = solid("tag", PURPLE, 0.4)
+tag = text_obj("tag", "#MéxicoExigePaz", font_i, 0.62, 0.0, tag_m)
+tag.location = (0, -0.1, -3.85); tag.keyframe_insert("location", frame=187)
+tag.location = (0, -0.1, -3.55); tag.keyframe_insert("location", frame=196)
+tag.scale = (0, 0, 0); tag.keyframe_insert("scale", frame=186); tag.scale = (1, 1, 1); tag.keyframe_insert("scale", frame=187)
+ucu = bpy.data.curves.new("under", 'CURVE'); ucu.dimensions = '3D'; ucu.bevel_depth = 0.03; ucu.fill_mode = 'FULL'; ucu.bevel_factor_mapping_end = 'SPLINE'
+usp = ucu.splines.new('BEZIER'); usp.bezier_points.add(2)
+for bp, p in zip(usp.bezier_points, [(-2.6,-0.1,-4.02),(0,-0.1,-3.95),(2.6,-0.1,-4.04)]):
+    bp.co = p; bp.handle_left_type = bp.handle_right_type = 'AUTO'
+under = bpy.data.objects.new("under", ucu); sc.collection.objects.link(under); under.data.materials.append(tag_m)
+ucu.bevel_factor_end = 0; ucu.keyframe_insert("bevel_factor_end", frame=188); ucu.bevel_factor_end = 1; ucu.keyframe_insert("bevel_factor_end", frame=196)
+
+# ---------- compositor: bloom ----------
+ct = bpy.data.node_groups.new("comp", 'CompositorNodeTree'); sc.compositing_node_group = ct
+ct.interface.new_socket("Image", in_out='OUTPUT', socket_type='NodeSocketColor')
+rl = ct.nodes.new("CompositorNodeRLayers"); go = ct.nodes.new("NodeGroupOutput")
+gl = ct.nodes.new("CompositorNodeGlare"); gl.inputs["Type"].default_value = 'Bloom'
+for k, v in (("Threshold", 1.0), ("Size", 0.6), ("Strength", 0.45)): gl.inputs[k].default_value = v
+ct.links.new(rl.outputs[0], gl.inputs[0]); ct.links.new(gl.outputs[0], go.inputs[0])
+# el bloom se apaga antes del logo final: orillas limpias sobre la tarjeta morada
+_st = gl.inputs["Strength"]
+for _f, _v in ((1, 0.45), (90, 0.45), (98, 0.0)):
+    _st.default_value = _v; _st.keyframe_insert("default_value", frame=_f)
+
+
+if os.environ.get("NOFX"): sc.compositing_node_group = None; sc.cycles.use_denoising = False
+iso = os.environ.get("ISOLATE")
+if iso:
+    sc.render.film_transparent = True; sc.compositing_node_group = None; sc.cycles.use_denoising = False
+    for ob in sc.objects:
+        if ob.type in ('CAMERA', 'LIGHT', 'EMPTY'): continue
+        is_letter = ob.name in ("LP", "LA", "LZ")
+        hide = (not is_letter) if iso == "letters" else (is_letter or ob.name == "bg")
+        if hide: ob.animation_data_clear(); ob.hide_render = True
+
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, "paz_cierre_v3.blend"))
+
+mode = os.environ.get("MODE", sys.argv[-1] if len(sys.argv) > 1 else "stills")
+outdir = os.path.join(HERE, os.environ.get("OUT", "render_v3")); os.makedirs(outdir, exist_ok=True)
+if mode == "stills":
+    for f in [int(x) for x in os.environ.get("FRAMES", "60,110,118,126,134,150").split(",")]:
+        sc.frame_set(f); sc.render.filepath = os.path.join(outdir, f"still_{f:03d}.png"); bpy.ops.render.render(write_still=True)
+elif mode == "list":                     # cuadros sueltos con nombre de animacion (corte de 4 s)
+    for f in [int(x) for x in os.environ["FRAMES"].split(",")]:
+        sc.frame_set(f); sc.render.filepath = os.path.join(outdir, f"f_{f:04d}.png"); bpy.ops.render.render(write_still=True)
+else:
+    sc.frame_start = int(os.environ.get("START", 1)); sc.frame_end = int(os.environ.get("END", NF)); sc.render.filepath = os.path.join(outdir, "f_"); bpy.ops.render.render(animation=True)
+print("DONE")
