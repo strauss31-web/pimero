@@ -1055,6 +1055,8 @@ thead{display:table-header-group}
 .tile.card{padding:12px}
 .tile .val{font-size:14px}
 #revisiones td{padding:4px 8px}
+#escenas td{padding:6px 8px}
+.mini{width:80px;height:45px}
 .monitores{grid-template-columns:1fr 1fr}
 }
 </style>
