@@ -30,7 +30,7 @@ import tempfile
 import webbrowser
 from pathlib import Path
 
-VERSION = "1.0"
+VERSION = "1.1"
 
 # ---------------------------------------------------------------------------
 # Límites del acuerdo INE/ACRT/23/2025 (materiales de televisión, págs. 26-34)
@@ -944,7 +944,7 @@ h1{font-size:22px;margin:0 0 4px;font-weight:600;word-break:break-all}
 h2{font-size:17px;margin:36px 0 12px;font-weight:600}
 .sub{color:var(--text-secondary);font-size:13px}
 .card{background:var(--surface-1);border:1px solid var(--border);border-radius:12px;padding:20px}
-.hero{display:flex;gap:20px;align-items:center;flex-wrap:wrap;margin-top:20px}
+.hero{display:flex;gap:20px;align-items:center;flex-wrap:wrap;margin-top:20px;clear:both}
 .verdict{display:flex;align-items:center;gap:14px}
 .verdict .big{font-size:40px;font-weight:650;line-height:1}
 .verdict .ico{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:24px;font-weight:700}
@@ -969,7 +969,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 .cell-flag{display:inline-flex;align-items:center;gap:4px}
 .cell-flag .dot{width:14px;height:14px;font-size:9px}
 .chart{position:relative}
-.chart svg{display:block;width:100%;overflow:visible}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
 .ctitle{font-size:13px;font-weight:600;margin:0 0 6px}
 .legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:var(--text-secondary);margin:0 0 8px}
 .legend .key{display:inline-block;width:16px;height:2px;vertical-align:middle;margin-right:6px;border-radius:1px}
@@ -990,10 +990,37 @@ details summary{cursor:pointer;color:var(--text-secondary);font-size:13px;margin
 ul.manual{margin:0;padding-left:18px;font-size:13px}
 ul.manual li{margin:4px 0}
 .nota{font-size:12px;color:var(--text-secondary);margin-top:10px}
+.acciones{float:right;margin-left:16px;text-align:right;max-width:250px}
+.btn{font:inherit;font-size:13px;font-weight:600;padding:8px 14px;border-radius:8px;border:1px solid var(--axis);
+background:var(--surface-1);color:var(--text-primary);cursor:pointer}
+.btn:hover{background:var(--wash)}
+.acciones .sub{font-size:11px;margin-top:6px}
+@media print{
+@page{size:letter;margin:14mm 12mm}
+:root .viz-root{color-scheme:light;--surface-1:#ffffff;--page:#ffffff;--text-primary:#191919;--text-secondary:#666666;
+--grid:#e7e7e7;--axis:#c2c2c2;--border:rgba(11,11,11,.10);--series-1:#257de0;--series-2:#f47230;--good-ink:#006c10;
+--wash:rgba(25,25,25,.06);background:#fff;padding:0;min-height:0;
+-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.wrap{max-width:none;zoom:.8}
+.acciones,details,.tip{display:none!important}
+h1{font-size:20px}
+h2{break-after:avoid;margin:26px 0 8px}
+h2.pag{break-before:page;margin-top:0}
+.card,.tile,figure,.nota,tr,#sec-monitores{break-inside:avoid}
+.card.larga{break-inside:auto}
+thead{display:table-header-group}
+.tiles{grid-template-columns:repeat(5,1fr);gap:8px}
+.tile.card{padding:12px}
+.tile .val{font-size:14px}
+#revisiones td{padding:4px 8px}
+.monitores{grid-template-columns:1fr 1fr}
+}
 </style>
 </head>
 <body>
 <div class="viz-root"><div class="wrap">
+<div class="acciones"><button class="btn" type="button" onclick="window.print()">Guardar como PDF</button>
+<div class="sub">En la ventana que se abre elige PDF y luego Guardar como PDF.</div></div>
 <div class="sub">Verificador INE v__VERSION__ · acuerdo __ACUERDO__ · __FECHA__</div>
 <h1>__ARCHIVO__</h1>
 <div class="hero card">
@@ -1003,7 +1030,7 @@ ul.manual li{margin:4px 0}
 <div class="tiles" id="tiles"></div>
 
 <h2>Revisiones</h2>
-<div class="card" style="padding:8px 12px"><table id="revisiones"><thead><tr>
+<div class="card larga" style="padding:8px 12px"><table id="revisiones"><thead><tr>
 <th>Estado</th><th>Revisión</th><th>Medido</th><th>Límite</th></tr></thead><tbody></tbody></table>
 <div class="nota">Origen del límite: <b>INE</b> = acuerdo __ACUERDO__; <b>Dictamen</b> = criterio que el INE aplicó en un
 dictamen real; <b>Herramienta</b> = margen propio, más estricto o sin cifra oficial.</div></div>
@@ -1020,7 +1047,7 @@ los límites; las bandas rojas, escenas con falla. Los cuadros negros no se dibu
 <div class="nota">Instantáneo = ventana de 400 ms; short-term = ventana de 3 s. Los huecos son silencio.</div>
 <details><summary>Ver datos por segundo</summary><div class="scroll"><table id="tb-audio"></table></div></details></div>
 
-<h2>Escenas</h2>
+<h2 class="pag">Escenas</h2>
 <div class="card" style="padding:8px 12px;overflow-x:auto"><table id="escenas"><thead><tr>
 <th></th><th>#</th><th>Entrada</th><th class="num">Duración</th><th class="num">Negro llega a</th>
 <th class="num">Mínimo</th><th class="num">Blanco máx.</th><th class="num">Croma máx.</th>
@@ -1126,9 +1153,9 @@ function grafica(cfg){
   if(leg&&cfg.banda){const sp=el("span");const k=el("span",{cls:"key area"});k.style.background="var(--wash)";
     k.style.border="1px solid var(--axis)";sp.appendChild(k);sp.appendChild(document.createTextNode(cfg.banda.nombre));leg.appendChild(sp);}
   const tip=el("div",{cls:"tip"}); box.appendChild(tip);
-  function dibujar(){
+  function dibujar(ancho){
     box.querySelectorAll("svg").forEach(x=>x.remove());
-    const W=Math.max(320,box.clientWidth), H=cfg.alto, m={l:52,r:96,t:10,b:28};
+    const W=ancho||Math.max(320,box.clientWidth), H=cfg.alto, m={l:52,r:96,t:10,b:28};
     const pw=W-m.l-m.r, ph=H-m.t-m.b;
     const x0=0, x1=Math.max(1,cfg.datos.length?cfg.datos[cfg.datos.length-1][0]:1);
     const [y0,y1]=cfg.dominio;
@@ -1147,9 +1174,14 @@ function grafica(cfg){
     const paso=x1>60?10:5;
     for(let v=0;v<=x1+1e-9;v+=paso){const t=s("text",{x:X(v),y:H-8,"text-anchor":"middle","font-size":11,
       fill:"var(--text-secondary)"});t.textContent=v+" s";svg.appendChild(t);}
+    const etq=[];
     (cfg.refs||[]).forEach(r=>{svg.appendChild(s("line",{x1:m.l,x2:m.l+pw,y1:Y(r.v),y2:Y(r.v),stroke:"var(--text-secondary)",
       "stroke-width":1.5,"stroke-dasharray":"6 4"}));
-      const t=s("text",{x:m.l+pw+6,y:Y(r.v)+4,"font-size":11,fill:"var(--text-secondary)"});t.textContent=r.n;svg.appendChild(t);});
+      const t=s("text",{x:m.l+pw+6,y:Y(r.v)+4,"font-size":11,fill:"var(--text-secondary)"});t.textContent=r.n;svg.appendChild(t);
+      etq.push(t);});
+    etq.sort((a,b)=>a.getAttribute("y")-b.getAttribute("y"));
+    for(let i=1;i<etq.length;i++){const a=+etq[i-1].getAttribute("y"),b=+etq[i].getAttribute("y");
+      if(b-a<13){const d=(13-(b-a))/2;etq[i-1].setAttribute("y",a-d);etq[i].setAttribute("y",b+d);}}
     cfg.series.forEach((se,k)=>{let d="",pen=false;cfg.datos.forEach(p=>{const v=p[se.col];
       if(v===null||v===undefined){pen=false;return;}d+=(pen?"L":"M")+X(p[0]).toFixed(1)+" "+Y(v).toFixed(1);pen=true;});
       svg.appendChild(s("path",{d:d,fill:"none",stroke:se.color,"stroke-width":se.grosor||2,"stroke-linejoin":"round",
@@ -1173,7 +1205,9 @@ function grafica(cfg){
       mostrar(X(cfg.datos[foco][0]));ev.preventDefault();});
     hit.addEventListener("blur",()=>{tip.style.display="none";cross.setAttribute("visibility","hidden");});
     box.appendChild(svg);}
-  dibujar(); let to; window.addEventListener("resize",()=>{clearTimeout(to);to=setTimeout(dibujar,120);});
+  dibujar(); let to; window.addEventListener("resize",()=>{clearTimeout(to);to=setTimeout(()=>dibujar(),120);});
+  window.addEventListener("beforeprint",()=>dibujar(860));
+  window.addEventListener("afterprint",()=>dibujar());
 }
 function tabla(id, cab, filas){const t=document.getElementById(id);const tr=el("tr");
   cab.forEach((c,i)=>tr.appendChild(el("th",{cls:i?"num":"",text:c})));t.appendChild(el("thead",{},[tr]));
