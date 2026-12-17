@@ -30,7 +30,7 @@ import tempfile
 import webbrowser
 from pathlib import Path
 
-VERSION = "1.1"
+VERSION = "1.2"
 
 # ---------------------------------------------------------------------------
 # Límites del acuerdo INE/ACRT/23/2025 (materiales de televisión, págs. 26-34)
@@ -394,13 +394,28 @@ def calificar_escena(e, cuadros):
     def estado(cuenta):
         return FALLA if cuenta >= min(n_lim, len(sel)) and cuenta else (REVISAR if cuenta else PASA)
 
+    # Criterio del dictamen: lo más oscuro de la escena debe llegar a 0 mV. Para que un cuadro suelto
+    # (por ejemplo, uno mezclado con la toma vecina en un corte) no esconda la falla, "lo más oscuro"
+    # es el piso que alcanzan al menos 3 cuadros o el 5 % de la escena.
+    orden = sorted(pisos)
+    k = max(3, int(round(0.05 * len(orden))))
     altos = sum(p > CRITERIOS["negro_max_mv"] for p in pisos)
-    tibios = sum(p > CRITERIOS["negro_ok_mv"] for p in pisos)
+    e["negro_min"] = orden[min(len(orden), k) - 1]
     e["negro_llega"] = max(pisos)
     e["negro_mediana"] = statistics.median(pisos)
     e["negro_cuadros"] = altos
-    e["est_negro"] = estado(altos) if altos else (REVISAR if tibios >= min(n_lim, len(sel)) else PASA)
-    e["cuadro_negro"] = e["ini"] + pisos.index(max(pisos))
+    if e["negro_min"] > CRITERIOS["negro_max_mv"]:
+        e["est_negro"] = FALLA if len(sel) >= n_lim else REVISAR
+    elif e["negro_min"] > CRITERIOS["negro_ok_mv"]:
+        e["est_negro"] = REVISAR
+    else:
+        e["est_negro"] = PASA
+    cerca = min(range(len(pisos)), key=lambda i: abs(pisos[i] - e["negro_min"]))
+    e["cuadro_negro"] = e["ini"] + cerca
+    # Criterio propio: la escena sí toca negro, pero el piso se queda arriba un buen rato.
+    sube = e["est_negro"] == PASA and altos >= min(n_lim, len(sel)) and altos > 0
+    e["est_piso"] = REVISAR if sube else PASA
+    e["cuadro_piso"] = e["ini"] + pisos.index(max(pisos))
 
     bajos = sum(p < CRITERIOS["subnegro_mv"] for p in pisos)
     e["sub_min"] = min(pisos)
@@ -419,6 +434,39 @@ def calificar_escena(e, cuadros):
     e["croma_cuadros"] = sat
     e["est_croma"] = estado(sat)
     e["cuadro_croma"] = e["ini"] + cromas.index(max(cromas))
+
+
+def revisiones_negro(reales, tc):
+    """Las dos revisiones de nivel de negro, a partir de escenas ya calificadas."""
+    def resumen(clave_est, texto):
+        malas = [e for e in reales if e[clave_est] != PASA]
+        return peor(e[clave_est] for e in reales), "; ".join(
+            f"escena {e['n']} ({tc(e['ini'])}): {texto(e)}" for e in malas)
+
+    salida = []
+    est, det = resumen("est_negro", lambda e: f"lo más oscuro queda en {e['negro_min']:.0f} mV")
+    peor_negro = max(reales, key=lambda e: e["negro_min"])
+    if est == PASA:
+        medido = f"todas llegan a negro (la más alta: {peor_negro['negro_min']:.0f} mV)"
+    else:
+        medido = (f"peor escena: baja solo a {peor_negro['negro_min']:.0f} mV "
+                  f"({mv_a_pct(peor_negro['negro_min']):.1f} %)")
+    salida.append(revision(
+        "negro", "Video", "Nivel de negro por escena", est, medido, "0 mV en cada escena",
+        (det + ". " if det else "") + "Cada escena debe tocar 0 mV en alguna parte de la imagen; falla si nunca "
+        f"baja de {CRITERIOS['negro_max_mv']:.0f} mV. El INE rechazó un spot que solo llegaba a 61 mV.",
+        "Dictamen"))
+
+    est, det = resumen("est_piso", lambda e: f"sube hasta {e['negro_llega']:.0f} mV "
+                                             f"({e['negro_cuadros']} cuadros arriba del límite)")
+    n_piso = sum(e["est_piso"] != PASA for e in reales)
+    salida.append(revision(
+        "piso", "Video", "Negro que sube dentro de una escena", est,
+        "ninguna escena" if not n_piso else f"{n_piso} escena(s)",
+        f"Sin tramos de {CRITERIOS['cuadros_falla']} cuadros o más arriba de {CRITERIOS['negro_max_mv']:.0f} mV",
+        (det + ". La escena sí llega a negro en otros cuadros; revisa a ojo que no se vea lavada." if det else ""),
+        "Herramienta"))
+    return salida
 
 
 # ---------------------------------------------------------------------------
@@ -655,15 +703,7 @@ def verificar(ruta, sin_filtro=False, con_imagenes=True):
             return peor(e[clave_est] for e in reales), "; ".join(
                 f"escena {e['n']} ({tc(e['ini'])}): {texto(e)}" for e in malas)
 
-        est, det = resumen("est_negro", lambda e: f"llega a {e['negro_llega']:.0f} mV")
-        peor_negro = max(reales, key=lambda e: e["negro_llega"])
-        revisiones.append(revision(
-            "negro", "Video", "Nivel de negro por escena", est,
-            f"peor escena: llega a {peor_negro['negro_llega']:.0f} mV ({mv_a_pct(peor_negro['negro_llega']):.1f} %)",
-            "0 mV en cada escena",
-            (det + ". " if det else "") + f"Falla arriba de {CRITERIOS['negro_max_mv']:.0f} mV durante "
-            f"{CRITERIOS['cuadros_falla']} cuadros o más. El INE rechazó un spot con 61 mV.",
-            "Dictamen"))
+        revisiones.extend(revisiones_negro(reales, tc))
 
         est, det = resumen("est_sub", lambda e: f"baja a {e['sub_min']:.0f} mV")
         peor_sub = min(reales, key=lambda e: e["sub_min"])
@@ -703,7 +743,8 @@ def verificar(ruta, sin_filtro=False, con_imagenes=True):
             pedidos = []
             for e in reales:
                 for clave, cuadro, texto in (
-                        ("est_negro", "cuadro_negro", f"negro en {e['negro_llega']:.0f} mV"),
+                        ("est_negro", "cuadro_negro", f"lo más oscuro queda en {e['negro_min']:.0f} mV"),
+                        ("est_piso", "cuadro_piso", f"el negro sube a {e['negro_llega']:.0f} mV"),
                         ("est_sub", "cuadro_sub", f"negro en {e['sub_min']:.0f} mV"),
                         ("est_blanco", "cuadro_blanco", f"blanco en {e['blanco_max']:.0f} mV"),
                         ("est_croma", "cuadro_croma", f"croma en ±{e['croma_max']:.0f} mV")):
@@ -746,12 +787,13 @@ def resumen_escena(e, tc, fps):
         "n": e["n"], "ini": e["ini"], "fin": e["fin"], "tc_ini": tc(e["ini"]), "tc_fin": tc(e["fin"]),
         "t_ini": e["ini"] / fps, "t_fin": (e["fin"] + 1) / fps, "dur": (e["fin"] - e["ini"] + 1) / fps,
         "negro": round(e["negro_llega"], 1), "est_negro": e["est_negro"],
+        "negro_min": round(e["negro_min"], 1), "est_piso": e["est_piso"],
         "sub": round(e["sub_min"], 1), "est_sub": e["est_sub"],
         "blanco": round(e["blanco_max"], 1), "est_blanco": e["est_blanco"],
         "croma": round(e["croma_max"], 1), "est_croma": e["est_croma"],
         "loud": None if e.get("loud") is None else round(e["loud"], 1), "est_loud": e.get("est_loud", INFO),
         "fase": None if e.get("fase") is None else round(e["fase"], 2),
-        "estado": peor([e["est_negro"], e["est_sub"], e["est_blanco"], e["est_croma"],
+        "estado": peor([e["est_negro"], e["est_piso"], e["est_sub"], e["est_blanco"], e["est_croma"],
                         e.get("est_loud") if e.get("est_loud") != INFO else None]),
         "mini": (e["ini"] + e["fin"]) // 2,
     }
@@ -1049,11 +1091,11 @@ los límites; las bandas rojas, escenas con falla. Los cuadros negros no se dibu
 
 <h2 class="pag">Escenas</h2>
 <div class="card" style="padding:8px 12px;overflow-x:auto"><table id="escenas"><thead><tr>
-<th></th><th>#</th><th>Entrada</th><th class="num">Duración</th><th class="num">Negro llega a</th>
-<th class="num">Mínimo</th><th class="num">Blanco máx.</th><th class="num">Croma máx.</th>
+<th></th><th>#</th><th>Entrada</th><th class="num">Duración</th><th class="num">Negro más bajo</th>
+<th class="num">Piso más alto</th><th class="num">Blanco máx.</th><th class="num">Croma máx.</th>
 <th class="num">Loudness</th><th>Estado</th></tr></thead><tbody></tbody></table>
-<div class="nota">Valores en mV (0 mV = negro, 700 mV = blanco) y LKFS. Negro: el piso más alto que alcanza la
-escena; mínimo: lo más bajo que llega.</div></div>
+<div class="nota">Valores en mV (0 mV = negro, 700 mV = blanco) y LKFS. Negro más bajo: lo más oscuro que alcanza
+la escena, que debe tocar 0 mV. Piso más alto: el cuadro donde el negro queda más arriba.</div></div>
 
 <div id="sec-monitores"><h2>Forma de onda y vectorscopio de los cuadros con falla</h2>
 <div class="monitores" id="monitores"></div></div>
@@ -1121,7 +1163,8 @@ function s(tag, attrs){const e=document.createElementNS(svgNS,tag);for(const k i
     tr.appendChild(el("td",{text:String(e.n)}));
     tr.appendChild(el("td",{cls:"tc",text:e.tc_ini}));
     tr.appendChild(el("td",{cls:"num",text:e.dur.toFixed(2)+" s"}));
-    tr.appendChild(f(e.negro,e.est_negro)); tr.appendChild(f(e.sub,e.est_sub));
+    tr.appendChild(e.est_sub&&e.est_sub!=="PASA"?f(e.sub,e.est_sub):f(e.negro_min,e.est_negro));
+    tr.appendChild(f(e.negro,e.est_piso));
     tr.appendChild(f(e.blanco,e.est_blanco)); tr.appendChild(f(e.croma,e.est_croma,"±"));
     const tl=f(e.loud,e.est_loud); if(e.loud!==null)tl.lastChild.textContent=e.loud.toFixed(1); tr.appendChild(tl);
     tr.appendChild(el("td",{},[badge(e.estado)]));
@@ -1221,7 +1264,7 @@ const nlo=Math.floor(Math.min(-25,...pisos)/25)*25, nhi=Math.ceil(Math.max(100,.
 grafica({id:"ch-negro",alto:210,aria:"Piso de negro por cuadro",unidad:"mV",datos:D.serie_video,
   dominio:[nlo,nhi],ticks:pasos(nlo,nhi,(nhi-nlo)>250?50:25),
   series:[{nombre:"Piso de negro",col:1,color:"var(--series-1)",dec:0}],
-  refs:[{v:LIM.negro_max,n:"Falla arriba de "+LIM.negro_max.toFixed(0)},{v:0,n:"0 mV"}],
+  refs:[{v:LIM.negro_max,n:"Límite "+LIM.negro_max.toFixed(0)+" mV"},{v:0,n:"0 mV"}],
   cortes:cortes,fallas:D.escenas.filter(e=>conFalla(e,["est_negro","est_sub"])).map(e=>[e.t_ini,e.t_fin]),
   etiqueta:p=>p[3]+" · "+p[0].toFixed(2)+" s"});
 const blancos=D.serie_video.map(p=>[p[0],p[1],p[4]?null:p[2],p[3]]);

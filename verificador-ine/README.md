@@ -94,14 +94,19 @@ El INE publica el nivel de negro como "0 mV" sin tolerancia. Un dictamen real re
 
 | Criterio | Valor |
 |---|---|
-| Negro pasa | piso hasta 7 mV (1 %) |
-| Negro falla | piso arriba de 21 mV (3 %) durante 10 cuadros o más de una escena |
+| Negro pasa | lo más oscuro de la escena llega a 7 mV (1 %) o menos |
+| Negro falla | la escena nunca baja de 21 mV (3 %) |
+| Negro que sube (revisar) | la escena sí toca negro, pero el piso pasa de 21 mV en 10 cuadros o más |
 | Negro bajo cero falla | piso por debajo de -7 mV |
 | Loudness constante falla | short-term fuera de -26 a -22 LKFS por 1 segundo seguido |
 | Loudness por escena | solo califica escenas de 2 segundos o más |
 
-Estos márgenes todavía no están calibrados contra un material con dictamen. Cuando midamos el spot rechazado,
-se ajustan para que la herramienta marque lo mismo que el INE.
+"Lo más oscuro de la escena" es el piso que alcanzan al menos 3 cuadros o el 5 % de la escena, para que un
+cuadro suelto no esconda la falla.
+
+El criterio de negro se ajustó con dos spots reales medidos el 17 de diciembre de 2026: su placa final, con
+fondo claro y logotipo oscuro, solo bajaba a unos 58 mV, que coincide con los 61 mV del dictamen. Los márgenes
+de loudness siguen siendo propios.
 
 Los niveles se miden a media resolución con un filtro de mediana, para ignorar el rebote de uno o dos pixeles
 que mete la compresión en bordes duros. Con `--sin-filtro` se mide cada pixel.
