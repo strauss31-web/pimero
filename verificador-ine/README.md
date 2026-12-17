@@ -8,7 +8,17 @@ Un spot de 30 segundos en DVCPRO HD (unos 440 MB) tarda cerca de 20 segundos.
 
 ## Instalación (una sola vez)
 
-Necesitas Python 3.8 o más nuevo y ffmpeg.
+**Mac, la forma fácil.** Abre Terminal (Cmd + Espacio, escribe `Terminal`, Enter), pega esta línea y presiona Enter:
+
+```bash
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/strauss31-web/pimero/claude/sweet-cannon-m57ay7/verificador-ine/instalar_mac.sh)"
+```
+
+Instala Homebrew, ffmpeg y Python, baja el verificador a `~/VerificadorINE` y deja el ícono
+**Verificar spot INE** en el Escritorio. Pide la contraseña de la Mac una vez y tarda de 10 a 20 minutos.
+Volver a correr la misma línea actualiza el verificador.
+
+**A mano.** Necesitas Python 3.8 o más nuevo y ffmpeg.
 
 Mac, con [Homebrew](https://brew.sh):
 
@@ -26,8 +36,8 @@ winget install Python.Python.3.12 Gyan.FFmpeg
 
 **Arrastrando el video**
 
-- Mac: doble clic en `Verificar spot (Mac).command`, arrastra el video a la ventana y presiona Enter.
-  La primera vez macOS puede bloquearlo: clic derecho, Abrir.
+- Mac: doble clic en el ícono **Verificar spot INE** del Escritorio, arrastra el video a la ventana y presiona Enter.
+  Si instalaste a mano, usa `Verificar spot (Mac).command`; la primera vez macOS puede bloquearlo: clic derecho, Abrir.
 - Windows: arrastra el video sobre `Verificar spot (Windows).bat`.
 
 Al terminar se abre el reporte en el navegador. El archivo queda junto al video como `NOMBRE_QC_INE.html`.
