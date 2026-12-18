@@ -67,7 +67,7 @@ las revisiones de formato fallarán, pero los niveles y el loudness sí se miden
 |---|---|---|
 | Archivo | Códec, contenedor, fps, resolución, campos, bit rate, muestreo, aspecto, audio, peso | DVCPRO HD 1080i60 en .mov, 29.97 fps, 1280x1080, campo superior primero, 100-120 Mbps, PCM 48 kHz 24 bits estéreo, máximo 500 MB |
 | Duración | Duración activa, negros al inicio o al final | 30 segundos exactos, sin negros |
-| Video | Nivel de negro por escena | 0 mV en cada escena |
+| Video | Nivel de negro por escena | 0 mV en las escenas con negros |
 | Video | Negros por debajo de cero | nada debajo de 0 mV |
 | Video | Blancos | 700 mV ±3 % (máximo 721 mV) |
 | Video | Croma | ±350 mV ±5 % (máximo ±367.5 mV) |
@@ -76,37 +76,47 @@ las revisiones de formato fallarán, pero los niveles y el loudness sí se miden
 | Audio | Saturación, true peak | nunca 0 dBFS; recomendado -2 dBTP |
 | Audio | Fase L/R, mono, agudos, silencios | fase dentro de 90°, estéreo, hasta 16 kHz como mínimo |
 
-El reporte también trae la forma de onda (en mV) y el vectorscopio de los cuadros que fallan.
+El reporte también trae la forma de onda (en mV) y el vectorscopio de los cuadros marcados.
 
 ## Cómo leer el resultado
 
-- **Falla**: el INE probablemente lo rechaza. Corrígelo.
-- **Revisar**: zona dudosa o algo que la herramienta no puede asegurar.
-- **Pasa**: dentro de norma.
+- **Falla**: rompe un límite escrito en el acuerdo del INE. Corrígelo.
+- **Revisar**: cumple el acuerdo, pero se sale de lo que el INE ya aceptó, o es algo que la herramienta no
+  puede asegurar.
+- **Pasa**: cumple el acuerdo y queda dentro de lo que el INE ya aceptó.
 
-Cada límite dice de dónde sale: **INE** (cifra del acuerdo), **Dictamen** (criterio que el INE aplicó en un
-dictamen real) o **Herramienta** (margen propio).
+Cada límite dice de dónde sale: **INE** (cifra del acuerdo), **Dictamen** (criterio sin cifra oficial,
+ajustado con dictámenes reales) o **Herramienta** (margen propio, que nunca marca falla).
 
-### Criterios propios
+## Calibración
 
-El INE publica el nivel de negro como "0 mV" sin tolerancia. Un dictamen real rechazó un spot porque el negro
-"llega a 61 mV". La herramienta usa estos márgenes, que están en `CRITERIOS` al inicio de `verificador_ine.py`:
+El acuerdo no dice cómo mide el INE el negro "por escena" ni el loudness "constante". Esos criterios se
+ajustan con material que ya tiene dictamen, medido con esta misma herramienta. Los casos están en `EVIDENCIA`,
+al inicio de `verificador_ine.py`:
 
-| Criterio | Valor |
-|---|---|
-| Negro pasa | lo más oscuro de la escena llega a 7 mV (1 %) o menos |
-| Negro falla | la escena nunca baja de 21 mV (3 %) |
-| Negro que sube (revisar) | la escena sí toca negro, pero el piso pasa de 21 mV en 10 cuadros o más |
-| Negro bajo cero falla | piso por debajo de -7 mV |
-| Loudness constante falla | short-term fuera de -26 a -22 LKFS por 1 segundo seguido |
-| Loudness por escena | solo califica escenas de 2 segundos o más |
+| Caso | Dictamen del INE | Lo que se midió |
+|---|---|---|
+| Spot A, 30 s | Aceptado | Placa de cierre clara: piso típico de 160 mV, nunca baja de 54 mV. Una escena toca 0 mV y su piso sube a 58 mV. Una escena de 3 s en -26.3 LKFS. Instantáneo dentro de rango el 58 % del tiempo |
+| Spot B, 30 s | Aceptado | La misma placa. Short-term en -26.5 LKFS durante 2.2 s. Una escena en -26.1 LKFS |
+| Spot C, 30 s | Rechazado | Sin medir. El dictamen dice: negro "llega a 61 mV, debe de llegar a cero mV" y loudness "variable", los dos "en distintas escenas" |
 
-"Lo más oscuro de la escena" es el piso que alcanzan al menos 3 cuadros o el 5 % de la escena, para que un
-cuadro suelto no esconda la falla.
+Las versiones 1.0 a 1.2 marcaban falla en los spots A y B, y el INE los aceptó. Desde la 1.3 la regla es:
 
-El criterio de negro se ajustó con dos spots reales medidos el 17 de diciembre de 2026: su placa final, con
-fondo claro y logotipo oscuro, solo bajaba a unos 58 mV, que coincide con los 61 mV del dictamen. Los márgenes
-de loudness siguen siendo propios.
+| Criterio | Pasa | Revisar |
+|---|---|---|
+| Negro por escena | lo más oscuro llega a 7 mV o menos, o es una escena clara sin negros (piso típico de 150 mV o más) | lo más oscuro se queda arriba de 7 mV en una escena que no es clara |
+| Negro que sube | siempre es informativo: la escena sí toca negro | |
+| Loudness constante (short-term) | dentro de -26 a -22 LKFS, o hasta -26.5 LKFS por 2.5 s o menos | más lejos o por más tiempo |
+| Loudness por escena (2 s o más) | de -26.5 a -22 LKFS | fuera de eso |
+
+"Lo más oscuro de la escena" es el piso que alcanzan al menos 3 cuadros o el 5 % de la escena. El "piso
+típico" es la mediana del piso de todos sus cuadros.
+
+Falta medir un spot rechazado para saber desde qué valor el INE marca falla. Mientras tanto, negro levantado y
+loudness variable salen como **Revisar**. Para afinar: corre la herramienta sobre un material con dictamen,
+agrega sus números a `EVIDENCIA` y a `pruebas/probar_calibracion.py`, y ajusta `CRITERIOS`. El reporte guarda
+por cuadro el piso y el techo con filtro y pixel por pixel, el percentil 10, el promedio y la croma, y cada
+100 ms el loudness instantáneo y short-term, así que un reporte basta para probar otra forma de medir.
 
 Los niveles se miden a media resolución con un filtro de mediana, para ignorar el rebote de uno o dos pixeles
 que mete la compresión en bordes duros. Con `--sin-filtro` se mide cada pixel.
@@ -133,4 +143,13 @@ python3 pruebas/generar_clips_prueba.py /tmp/clips
 python3 verificador_ine.py /tmp/clips/prueba_buena.mov /tmp/clips/prueba_mala.mov /tmp/clips/prueba_formato.mp4
 ```
 
-El limpio debe salir sin fallas y los otros dos deben marcar cada falla plantada.
+El limpio debe salir sin fallas. El malo debe marcar falla en cuadros negros, negro bajo cero, blancos, croma,
+loudness integrado, saturación y fase, y revisar en negro levantado y loudness variable. El de H.264 debe
+fallar en formato y duración.
+
+```bash
+python3 pruebas/probar_calibracion.py
+```
+
+Esta prueba no necesita video: repite con números los casos que el INE ya aceptó y revisa que la herramienta
+los califique igual.
