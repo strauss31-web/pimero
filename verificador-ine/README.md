@@ -53,6 +53,7 @@ Opciones:
 | Opción | Para qué |
 |---|---|
 | `--abrir` | abre el reporte en el navegador |
+| `--historial CARPETA` | guarda además una copia fechada de cada reporte en esa carpeta |
 | `--salida CARPETA` | guarda los reportes en otra carpeta |
 | `--json` | guarda también los datos en JSON |
 | `--sin-filtro` | mide pixel por pixel, sin ignorar picos de uno o dos pixeles |
@@ -111,6 +112,9 @@ Las versiones 1.0 a 1.2 marcaban falla en los spots A y B, y el INE los aceptó.
 
 "Lo más oscuro de la escena" es el piso que alcanzan al menos 3 cuadros o el 5 % de la escena. El "piso
 típico" es la mediana del piso de todos sus cuadros.
+
+El ícono del Escritorio guarda una copia de cada reporte en `~/VerificadorINE/historial`. Así, cuando llega
+el dictamen de un spot, su reporte sigue ahí aunque el video ya no esté.
 
 Falta medir un spot rechazado para saber desde qué valor el INE marca falla. Mientras tanto, negro levantado y
 loudness variable salen como **Revisar**. Para afinar: corre la herramienta sobre un material con dictamen,

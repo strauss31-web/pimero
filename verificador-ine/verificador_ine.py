@@ -30,7 +30,7 @@ import tempfile
 import webbrowser
 from pathlib import Path
 
-VERSION = "1.3"
+VERSION = "1.4"
 
 # ---------------------------------------------------------------------------
 # Límites del acuerdo INE/ACRT/23/2025 (materiales de televisión, págs. 26-34)
@@ -1450,6 +1450,9 @@ def main(argv=None):
                    help="mide pixel por pixel, sin el filtro que ignora picos de uno o dos pixeles")
     p.add_argument("--sin-imagenes", action="store_true", help="no extrae miniaturas ni monitores (más rápido)")
     p.add_argument("--abrir", action="store_true", help="abre cada reporte en el navegador al terminar")
+    p.add_argument("--historial", metavar="CARPETA",
+                   help="guarda además una copia fechada de cada reporte en esta carpeta, para tenerla a la"
+                        " mano cuando llegue el dictamen del INE aunque el video ya no esté")
     args = p.parse_args(argv)
 
     for flujo in (sys.stdout, sys.stderr):      # consolas de Windows sin UTF-8
@@ -1485,6 +1488,14 @@ def main(argv=None):
             (carpeta / f"{ruta.stem}_QC_INE.json").write_text(
                 json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
         imprimir(r, destino)
+        if args.historial:
+            try:
+                historial = Path(args.historial).expanduser()
+                historial.mkdir(parents=True, exist_ok=True)
+                sello = datetime.datetime.now().strftime("%Y-%m-%d_%H%M")
+                shutil.copyfile(destino, historial / f"{sello}_{destino.name}")
+            except OSError as e:
+                print(f"  No pude guardar la copia en el historial: {e}", file=sys.stderr)
         if args.abrir:
             webbrowser.open(destino.resolve().as_uri())
         if r["veredicto"] == FALLA and codigo == 0:

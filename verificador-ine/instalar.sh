@@ -167,7 +167,10 @@ while true; do
   if [ "${#ARCHIVOS[@]}" -eq 0 ]; then
     continue
   fi
-  "$HOME/VerificadorINE/python/bin/python3" "$HOME/VerificadorINE/verificador_ine.py" --abrir "${ARCHIVOS[@]}"
+  "$HOME/VerificadorINE/python/bin/python3" "$HOME/VerificadorINE/verificador_ine.py" --abrir \
+    --historial "$HOME/VerificadorINE/historial" "${ARCHIVOS[@]}"
+  echo "  Copia del reporte guardada en la carpeta VerificadorINE/historial."
+  echo "  Cuando llegue el dictamen del INE, mándale ese reporte a Claude y dile si fue aceptado o rechazado."
 done
 FIN
 chmod +x "$ICONO" || fallo "No pude crear el ícono."
