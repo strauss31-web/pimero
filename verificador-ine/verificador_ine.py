@@ -72,8 +72,9 @@ EVIDENCIA = {
     "aceptados": 2,               # spots de 30 s que el INE aceptó
     "rechazados_medidos": 0,      # del rechazado solo se tiene el texto del dictamen
     "negro_rechazado_mv": 61.0,   # dictamen: "nivel de negro llega a 61 mV, debe de llegar a cero mV"
-    # Ese spot se aceptó después de bajarle los negros y nivelarle el audio, sin tocar nada más
-    # (dicho por quien lo corrigió). Por eso los negros en 61 mV cuentan como causa comprobada de rechazo.
+    # Ese spot se aceptó después de bajarle los negros y nivelarle el audio (dicho por quien lo corrigió).
+    # La placa de cierre era la misma en la versión rechazada y en la aceptada, así que la placa nunca fue
+    # la causa: los 61 mV del dictamen son negros levantados en escenas con imagen.
     "placa_piso_tipico_mv": 160.0,  # aceptado: placa clara de 4 s, piso típico 160 mV, nunca baja de 54 mV
     "piso_sube_mv": 58.0,         # aceptado: escena que toca 0 mV y cuyo piso sube a 58 mV (23 cuadros)
     "st_min_lkfs": -26.5,         # aceptado: short-term más bajo

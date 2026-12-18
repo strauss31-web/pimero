@@ -99,7 +99,7 @@ al inicio de `verificador_ine.py`:
 |---|---|---|
 | Spot A, 30 s | Aceptado | Placa de cierre clara: piso típico de 160 mV, nunca baja de 54 mV. Una escena toca 0 mV y su piso sube a 58 mV. Una escena de 3 s en -26.3 LKFS. Instantáneo dentro de rango el 58 % del tiempo |
 | Spot B, 30 s | Aceptado | La misma placa. Short-term en -26.5 LKFS durante 2.2 s. Una escena en -26.1 LKFS |
-| Spot C, 30 s | Rechazado | Sin medir: el archivo ya no existe. El dictamen dice: negro "llega a 61 mV, debe de llegar a cero mV" y loudness "variable", los dos "en distintas escenas". Se aceptó después de bajarle los negros y nivelarle el audio |
+| Spot C, 30 s | Rechazado | Sin medir: el archivo ya no existe. El dictamen dice: negro "llega a 61 mV, debe de llegar a cero mV" y loudness "variable", los dos "en distintas escenas". Se aceptó después de bajarle los negros y nivelarle el audio, con la misma placa de cierre que los spots A y B |
 
 Las versiones 1.0 a 1.2 marcaban falla en los spots A y B, y el INE los aceptó. La regla actual es:
 
