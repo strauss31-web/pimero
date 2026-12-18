@@ -58,11 +58,13 @@ caso("escena aceptada que toca 0 mV y sube a 58 mV", (e["clase_negro"], e["est_n
      ("llega", v.PASA, v.INFO))
 e = escena([0.0] * 90)
 caso("escena en negro", (e["est_negro"], e["est_piso"]), (v.PASA, v.PASA))
-# ---- negro: el patrón del dictamen de rechazo no puede salir limpio
-e = escena([61.0] * 150)
-caso("negro levantado en 61 mV (dictamen de rechazo)", (e["clase_negro"], e["est_negro"]), ("levantado", v.REVISAR))
+# ---- negro: lo que el INE rechazó es falla; entre lo aceptado y lo rechazado, revisar
+e = escena([v.y_mv(35, 8)] * 150)    # código 35 en 8 bits: los 61 mV del dictamen
+caso("negro levantado en 61 mV (rechazado por el INE)", (e["clase_negro"], e["est_negro"]), ("levantado", v.FALLA))
+e = escena([90.0] * 150)
+caso("negro levantado en 90 mV", e["est_negro"], v.FALLA)
 e = escena([30.0] * 150)
-caso("negro levantado en 30 mV", e["est_negro"], v.REVISAR)
+caso("negro levantado en 30 mV (sin dictamen)", e["est_negro"], v.REVISAR)
 
 # ---- loudness: aceptados por el INE
 r, _ = loudness([(7.5, -24.0), (2.2, -26.5), (17.3, -24.0)])

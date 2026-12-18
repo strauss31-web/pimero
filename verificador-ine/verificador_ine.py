@@ -30,7 +30,7 @@ import tempfile
 import webbrowser
 from pathlib import Path
 
-VERSION = "1.4"
+VERSION = "1.5"
 
 # ---------------------------------------------------------------------------
 # Límites del acuerdo INE/ACRT/23/2025 (materiales de televisión, págs. 26-34)
@@ -62,8 +62,8 @@ LK_MAX = INE["lkfs"] + INE["lkfs_tol"]
 # ---------------------------------------------------------------------------
 # Evidencia: material real con dictamen del INE, medido con esta herramienta.
 # Los criterios que el acuerdo no cifra salen de aquí. Regla de calificación:
-#   FALLA   = rompe un límite escrito en el acuerdo.
-#   REVISAR = cumple el acuerdo, pero se sale de lo que el INE ya aceptó.
+#   FALLA   = rompe un límite escrito en el acuerdo, o repite lo que el INE ya rechazó.
+#   REVISAR = se sale de lo que el INE ya aceptó, sin llegar a lo que rechazó.
 #   PASA    = cumple el acuerdo y queda dentro de lo que el INE ya aceptó.
 # Cada material nuevo con dictamen (aceptado o rechazado) se agrega aquí.
 # ---------------------------------------------------------------------------
@@ -72,6 +72,8 @@ EVIDENCIA = {
     "aceptados": 2,               # spots de 30 s que el INE aceptó
     "rechazados_medidos": 0,      # del rechazado solo se tiene el texto del dictamen
     "negro_rechazado_mv": 61.0,   # dictamen: "nivel de negro llega a 61 mV, debe de llegar a cero mV"
+    # Ese spot se aceptó después de bajarle los negros y nivelarle el audio, sin tocar nada más
+    # (dicho por quien lo corrigió). Por eso los negros en 61 mV cuentan como causa comprobada de rechazo.
     "placa_piso_tipico_mv": 160.0,  # aceptado: placa clara de 4 s, piso típico 160 mV, nunca baja de 54 mV
     "piso_sube_mv": 58.0,         # aceptado: escena que toca 0 mV y cuyo piso sube a 58 mV (23 cuadros)
     "st_min_lkfs": -26.5,         # aceptado: short-term más bajo
@@ -88,6 +90,7 @@ CRITERIOS = {
     "negro_ok_mv": 7.0,          # piso hasta 1 % arriba de 0 mV: la escena llega a negro
     "piso_alto_mv": 21.0,        # piso arriba de 3 %: se cuenta como "negro que sube"
     "escena_clara_mv": 150.0,    # piso típico desde aquí: escena clara sin negros (placa aceptada: 160)
+    "negro_falla_mv": 60.0,      # negros que se quedan aquí o más arriba: lo que el INE rechazó (61 mV)
     "subnegro_mv": -7.0,         # piso por debajo de -1 %: falla
     "cuadros_falla": 10,         # cuadros fuera de norma en una escena para FALLA
     "umbral_corte": 10.0,        # sensibilidad del detector de cortes (scdet)
@@ -444,9 +447,10 @@ def calificar_escena(e, cuadros):
         # Escena clara sin negros, como la placa de cierre que el INE aceptó.
         e["clase_negro"], e["est_negro"] = "clara", PASA
     else:
-        # Negros que no bajan: el patrón que el INE rechazó (61 mV). Falta medir un rechazado para
-        # saber desde qué valor es falla, así que por ahora se marca para revisar.
-        e["clase_negro"], e["est_negro"] = "levantado", REVISAR
+        # Negros que no bajan. Desde el valor que el INE rechazó (61 mV) es falla; entre el margen y
+        # ese valor no hay ningún dictamen, así que se marca para revisar.
+        rechazado = e["negro_min"] >= CRITERIOS["negro_falla_mv"] and len(sel) >= n_lim
+        e["clase_negro"], e["est_negro"] = "levantado", FALLA if rechazado else REVISAR
     cerca = min(range(len(pisos)), key=lambda i: abs(pisos[i] - e["negro_min"]))
     e["cuadro_negro"] = e["ini"] + cerca
     # La escena sí toca negro, pero el piso se queda arriba un rato: el INE ya aceptó una así.
@@ -479,6 +483,8 @@ def revisiones_negro(reales, tc):
     levantadas = [e for e in reales if e["clase_negro"] == "levantado"]
     claras = [e for e in reales if e["clase_negro"] == "clara"]
     textos = [f"escena {e['n']} ({tc(e['ini'])}): lo más oscuro queda en {e['negro_min']:.0f} mV"
+              + (f", igual o más alto que el negro que el INE rechazó ({ev['negro_rechazado_mv']:.0f} mV)"
+                 if e["est_negro"] == FALLA else "")
               for e in levantadas]
     textos += [f"escena {e['n']} ({tc(e['ini'])}): escena clara sin negros (piso típico "
                f"{e['negro_tipico']:.0f} mV), como la placa que el INE ya aceptó" for e in claras]
@@ -489,11 +495,12 @@ def revisiones_negro(reales, tc):
         medido = "sin negros levantados"
     else:
         medido = "todas llegan a negro"
-    explicacion = (f"El INE rechazó un spot cuyo negro se quedaba en {ev['negro_rechazado_mv']:.0f} mV y aceptó "
-                   f"otro con una placa clara de piso típico {ev['placa_piso_tipico_mv']:.0f} mV. "
-                   "Entre esos dos casos faltan datos: si la escena tiene sombras o negros, bájalos a 0 mV.")
+    explicacion = (f"El INE rechazó un spot cuyo negro se quedaba en {ev['negro_rechazado_mv']:.0f} mV y lo aceptó "
+                   "cuando se le bajaron los negros a 0 mV. Entre "
+                   f"{CRITERIOS['negro_ok_mv']:.0f} y {ev['negro_rechazado_mv']:.0f} mV no hay dictámenes: "
+                   "baja a 0 mV las sombras de esas escenas para no arriesgar.")
     salida = [revision(
-        "negro", "Video", "Nivel de negro por escena", REVISAR if levantadas else PASA, medido,
+        "negro", "Video", "Nivel de negro por escena", peor(e["est_negro"] for e in reales), medido,
         "0 mV en las escenas con negros",
         ("; ".join(textos) + "." + (" " + explicacion if levantadas else "")) if textos else "", "Dictamen")]
 
@@ -1157,8 +1164,9 @@ thead{display:table-header-group}
 <h2>Revisiones</h2>
 <div class="card larga" style="padding:8px 12px"><table id="revisiones"><thead><tr>
 <th>Estado</th><th>Revisión</th><th>Medido</th><th>Límite</th></tr></thead><tbody></tbody></table>
-<div class="nota"><b>Falla</b> = rompe un límite escrito en el acuerdo. <b>Revisar</b> = cumple el acuerdo, pero se
-sale de lo que el INE ya aceptó. <b>Pasa</b> = cumple el acuerdo y queda dentro de lo ya aceptado. __CALIBRACION__</div>
+<div class="nota"><b>Falla</b> = rompe un límite del acuerdo o repite lo que el INE ya rechazó. <b>Revisar</b> = se
+sale de lo que el INE ya aceptó, sin llegar a lo rechazado. <b>Pasa</b> = dentro del acuerdo y de lo ya aceptado.
+__CALIBRACION__</div>
 <div class="nota">Origen del límite: <b>INE</b> = acuerdo __ACUERDO__; <b>Dictamen</b> = criterio sin cifra oficial,
 ajustado con dictámenes reales del INE; <b>Herramienta</b> = margen propio, que nunca marca falla.</div></div>
 
@@ -1390,9 +1398,9 @@ tabla("tb-audio",["Segundo","Instantáneo (LKFS)","Short-term (LKFS)"],
 
 def reporte_html(r):
     titulos = {
-        FALLA: ("NO ÓPTIMO probable", "Rompe un límite escrito en el acuerdo del INE. Corrígelo antes de subir"
-                                      " el material."),
-        REVISAR: ("Revisar antes de enviar", "Cumple los límites del acuerdo, pero tiene valores fuera de lo que"
+        FALLA: ("NO ÓPTIMO probable", "Rompe un límite del acuerdo del INE o repite algo que el INE ya rechazó."
+                                      " Corrígelo antes de subir el material."),
+        REVISAR: ("Revisar antes de enviar", "No rompe límites del acuerdo, pero tiene valores fuera de lo que"
                                              " el INE ya aceptó o puntos que conviene revisar a ojo."),
         PASA: ("Sin fallas medibles", "Cumple los límites del acuerdo y queda dentro de lo que el INE ya aceptó."
                                       " Falta la revisión a ojo y oído."),
@@ -1400,7 +1408,8 @@ def reporte_html(r):
     tit, sub = titulos[r["veredicto"]]
     ev = r.get("evidencia") or EVIDENCIA
     calibracion = (f"Calibrado con {ev['aceptados']} spots que el INE aceptó y un dictamen de rechazo "
-                   f"({ev['fecha']}). Falta medir un spot rechazado para fijar desde dónde es falla.")
+                   f"({ev['fecha']}). El negro falla desde {ev['negro_rechazado_mv']:.0f} mV, el valor que el INE "
+                   "rechazó. Para el loudness falta un spot rechazado que fije desde dónde es falla.")
     limites = {"blanco_max": BLANCO_MAX_MV, "lk_min": LK_MIN,
                "lk_max": LK_MAX, "lkfs": INE["lkfs"], "manual": REVISION_HUMANA}
     datos = json.dumps(r, ensure_ascii=False).replace("</", "<\\/")

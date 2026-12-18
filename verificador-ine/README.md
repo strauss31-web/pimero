@@ -81,9 +81,9 @@ El reporte también trae la forma de onda (en mV) y el vectorscopio de los cuadr
 
 ## Cómo leer el resultado
 
-- **Falla**: rompe un límite escrito en el acuerdo del INE. Corrígelo.
-- **Revisar**: cumple el acuerdo, pero se sale de lo que el INE ya aceptó, o es algo que la herramienta no
-  puede asegurar.
+- **Falla**: rompe un límite escrito en el acuerdo del INE o repite algo que el INE ya rechazó. Corrígelo.
+- **Revisar**: se sale de lo que el INE ya aceptó sin llegar a lo que rechazó, o es algo que la herramienta
+  no puede asegurar.
 - **Pasa**: cumple el acuerdo y queda dentro de lo que el INE ya aceptó.
 
 Cada límite dice de dónde sale: **INE** (cifra del acuerdo), **Dictamen** (criterio sin cifra oficial,
@@ -99,16 +99,17 @@ al inicio de `verificador_ine.py`:
 |---|---|---|
 | Spot A, 30 s | Aceptado | Placa de cierre clara: piso típico de 160 mV, nunca baja de 54 mV. Una escena toca 0 mV y su piso sube a 58 mV. Una escena de 3 s en -26.3 LKFS. Instantáneo dentro de rango el 58 % del tiempo |
 | Spot B, 30 s | Aceptado | La misma placa. Short-term en -26.5 LKFS durante 2.2 s. Una escena en -26.1 LKFS |
-| Spot C, 30 s | Rechazado | Sin medir. El dictamen dice: negro "llega a 61 mV, debe de llegar a cero mV" y loudness "variable", los dos "en distintas escenas" |
+| Spot C, 30 s | Rechazado | Sin medir: el archivo ya no existe. El dictamen dice: negro "llega a 61 mV, debe de llegar a cero mV" y loudness "variable", los dos "en distintas escenas". Se aceptó después de bajarle los negros y nivelarle el audio |
 
-Las versiones 1.0 a 1.2 marcaban falla en los spots A y B, y el INE los aceptó. Desde la 1.3 la regla es:
+Las versiones 1.0 a 1.2 marcaban falla en los spots A y B, y el INE los aceptó. La regla actual es:
 
-| Criterio | Pasa | Revisar |
-|---|---|---|
-| Negro por escena | lo más oscuro llega a 7 mV o menos, o es una escena clara sin negros (piso típico de 150 mV o más) | lo más oscuro se queda arriba de 7 mV en una escena que no es clara |
-| Negro que sube | siempre es informativo: la escena sí toca negro | |
-| Loudness constante (short-term) | dentro de -26 a -22 LKFS, o hasta -26.5 LKFS por 2.5 s o menos | más lejos o por más tiempo |
-| Loudness por escena (2 s o más) | de -26.5 a -22 LKFS | fuera de eso |
+| Criterio | Pasa | Revisar | Falla |
+|---|---|---|---|
+| Negro por escena | lo más oscuro llega a 7 mV o menos, o es una escena clara sin negros (piso típico de 150 mV o más) | lo más oscuro se queda entre 7 y 60 mV en una escena que no es clara | lo más oscuro se queda en 60 mV o más: el INE rechazó 61 mV |
+| Negro que sube | siempre es informativo: la escena sí toca negro | | |
+| Loudness constante (short-term) | dentro de -26 a -22 LKFS, o hasta -26.5 LKFS por 2.5 s o menos | más lejos o por más tiempo | |
+| Loudness por escena (2 s o más) | de -26.5 a -22 LKFS | fuera de eso | |
+| Loudness integrado | de -26 a -22 LKFS | | fuera de eso (límite del acuerdo) |
 
 "Lo más oscuro de la escena" es el piso que alcanzan al menos 3 cuadros o el 5 % de la escena. El "piso
 típico" es la mediana del piso de todos sus cuadros.
@@ -116,8 +117,8 @@ típico" es la mediana del piso de todos sus cuadros.
 El ícono del Escritorio guarda una copia de cada reporte en `~/VerificadorINE/historial`. Así, cuando llega
 el dictamen de un spot, su reporte sigue ahí aunque el video ya no esté.
 
-Falta medir un spot rechazado para saber desde qué valor el INE marca falla. Mientras tanto, negro levantado y
-loudness variable salen como **Revisar**. Para afinar: corre la herramienta sobre un material con dictamen,
+Para el loudness variable falta medir un spot rechazado: el dictamen no da cifras. Mientras tanto sale como
+**Revisar**. Para afinar: corre la herramienta sobre un material con dictamen,
 agrega sus números a `EVIDENCIA` y a `pruebas/probar_calibracion.py`, y ajusta `CRITERIOS`. El reporte guarda
 por cuadro el piso y el techo con filtro y pixel por pixel, el percentil 10, el promedio y la croma, y cada
 100 ms el loudness instantáneo y short-term, así que un reporte basta para probar otra forma de medir.
@@ -147,8 +148,8 @@ python3 pruebas/generar_clips_prueba.py /tmp/clips
 python3 verificador_ine.py /tmp/clips/prueba_buena.mov /tmp/clips/prueba_mala.mov /tmp/clips/prueba_formato.mp4
 ```
 
-El limpio debe salir sin fallas. El malo debe marcar falla en cuadros negros, negro bajo cero, blancos, croma,
-loudness integrado, saturación y fase, y revisar en negro levantado y loudness variable. El de H.264 debe
+El limpio debe salir sin fallas. El malo debe marcar falla en cuadros negros, negro levantado en 61 mV, negro
+bajo cero, blancos, croma, loudness integrado, saturación y fase, y revisar en loudness variable. El de H.264 debe
 fallar en formato y duración.
 
 ```bash
